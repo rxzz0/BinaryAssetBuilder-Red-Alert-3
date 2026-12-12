@@ -8,6 +8,7 @@ You need 64-bit Windows, the Red Alert 3 Mod SDK, and an installed copy of Red A
 
 - If you use Mod Studio, run the [Rust Mod Studio installer](https://github.com/rxzz0/RustModStudio/releases/latest). It installs Studio, the compiler, and SDK Art placeholders.
 - To install just the compiler, download `BinaryAssetBuilderRA3.exe` from the [compiler release](https://github.com/rxzz0/BinaryAssetBuilder-Red-Alert-3/releases/latest) and copy it to the SDK's `Tools` folder.
+- To install just the Art placeholders, download [Art.zip](https://github.com/rxzz0/BinaryAssetBuilder-Red-Alert-3/releases/tag/art-placeholders) and extract it into the SDK root. Its `Art` folder merges with the SDK's existing one.
 
 The compiler runs alongside the original EA tools. Studio launches it as a separate executable.
 
