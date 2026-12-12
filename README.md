@@ -4,7 +4,7 @@ A native Windows compiler and packager for the Command & Conquer: Red Alert 3 Mo
 
 ## Install
 
-You need 64-bit Windows, the Red Alert 3 Mod SDK, and an installed copy of Red Alert 3 for stock game references.
+You need 64-bit Windows, the Red Alert 3 Mod SDK with Bibber's SDK Expansion installed, and an installed copy of Red Alert 3 for stock game references.
 
 - If you use Mod Studio, run the [Rust Mod Studio installer](https://github.com/rxzz0/RustModStudio/releases/tag/setup). It installs Studio, the compiler, and SDK Art placeholders.
 - To install just the compiler, download `BinaryAssetBuilderRA3.exe` from the [compiler release](https://github.com/rxzz0/BinaryAssetBuilder-Red-Alert-3/releases/latest) and copy it to the SDK's `Tools` folder.
