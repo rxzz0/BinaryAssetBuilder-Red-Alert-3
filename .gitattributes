@@ -1,0 +1,9 @@
+tests/fixtures/**/*.asset binary
+tests/fixtures/**/*.bin binary
+tests/fixtures/**/*.cdata binary
+tests/fixtures/**/*.dat binary
+tests/fixtures/**/*.dds binary
+tests/fixtures/**/*.imp binary
+tests/fixtures/**/*.manifest binary
+tests/fixtures/**/*.relo binary
+tests/fixtures/**/*.wav binary

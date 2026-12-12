@@ -1,0 +1,13 @@
+[package]
+name = "binary-asset-builder"
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+
+[[bin]]
+name = "BinaryAssetBuilderRA3"
+path = "src/main.rs"
+
+[dependencies]
+roxmltree = "0.21.2"
+xpath-eval = "0.4.0"
