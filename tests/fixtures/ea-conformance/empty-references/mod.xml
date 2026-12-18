@@ -1,0 +1,29 @@
+<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+  <LogicCommand id="EmptyWeapon">
+    <AISpecialPowerInfo Heuristic="TOGGLE" Manager="TACTIC">
+      <SpecialPowerWeapon Weapon=""/>
+    </AISpecialPowerInfo>
+  </LogicCommand>
+  <GameObject id="ReferenceSlots">
+    <Behaviors>
+      <SpawnBehavior id="Spawn">
+        <TriggeredBy/>
+        <ConflictsWith/>
+        <SpawnTemplate/>
+        <SpawnTemplate>NamedSpawn</SpawnTemplate>
+      </SpawnBehavior>
+      <ToggleStatusSpecialAbilityUpdate id="Toggle" SpecialPowerTemplate="TogglePower">
+        <ToggleState>
+          <SkirmishAiInfo ToggleHint="TOGGLE_DEFAULT"><StateWeapon Weapon=""/></SkirmishAiInfo>
+        </ToggleState>
+        <ToggleState ObjectStatus="GENERIC_TOGGLE_STATE">
+          <SkirmishAiInfo ToggleHint="TOGGLE_WEAPON"/>
+        </ToggleState>
+      </ToggleStatusSpecialAbilityUpdate>
+      <SlowDeath id="Death">
+        <Weapon Type="FINAL"><Weapon/><Weapon>NamedWeapon</Weapon></Weapon>
+      </SlowDeath>
+    </Behaviors>
+    <Body><ImmortalBody id="Body" MaxHealth="1"/></Body>
+  </GameObject>
+</AssetDeclaration>

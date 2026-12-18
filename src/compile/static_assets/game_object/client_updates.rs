@@ -1,9 +1,12 @@
 use super::super::binary::BinaryData;
 use super::super::tokenized::{Entry, Table, Target};
-use super::super::{AssetReference, fast_hash, significant_children, validate_attributes};
+use super::super::{
+    AssetReference, sage_uint, scalar_text, significant_children, string_hash_value,
+    validate_attributes,
+};
 use super::behaviors_basic::{base, module_base};
 use super::draws::{boolean, fields};
-use crate::compile::{SAGE_NS, has_content, invalid, required, windows_1252};
+use crate::compile::{SAGE_NS, has_content, invalid};
 use roxmltree::Node;
 use std::io;
 
@@ -11,6 +14,12 @@ const EVA: u32 = 0xc4ec_43b1;
 const POWER: u32 = 0xaee8_3888;
 const UINT: u32 = 0x7631_77a4;
 const BOOL: u32 = 0x77e3_f4f7;
+const STRING: u32 = 0x1a29_33aa;
+const BEACON: &[(&str, u32, usize)] = &[
+    ("FramesBetweenRadarPulses", UINT, 8),
+    ("RadarPulseDuration", UINT, 12),
+];
+const RADAR: &[(&str, u32, usize)] = &[("TypeName", STRING, 8)];
 const COMMON: &[(&str, u32, usize)] = &[
     ("AnnouncementEventEnemy", EVA, 8),
     ("AnnouncementEventAlly", EVA, 12),
@@ -46,12 +55,30 @@ pub(super) fn encode(
             items.push((0, large_group_audio(node, pointer, data)?));
             continue;
         }
-        let (kind, specific) = match (node.tag_name().namespace(), node.tag_name().name()) {
-            (Some(SAGE_NS), "EvaAnnounceSpecialPowerReadyClientUpdate") => (0xa220_e7d6, READY),
-            (Some(SAGE_NS), "EvaAnnounceClientCreate") => (0xd0ee_fddd, CREATE),
-            (_, name) => return Err(invalid(path, format!("unsupported client update {name}"))),
-        };
-        let allowed: Vec<_> = COMMON
+        let (kind, size, common, specific) =
+            match (node.tag_name().namespace(), node.tag_name().name()) {
+                (Some(SAGE_NS), "LaserUpdate") => {
+                    let (kind, table) = super::projectile_effects::encode(
+                        node,
+                        pointer,
+                        data,
+                        references,
+                        reference_types,
+                    )?;
+                    items.push((0, update_module(kind, table)));
+                    continue;
+                }
+                (Some(SAGE_NS), "BeaconClientUpdate") => (0xf95b_7d41, 16, &[][..], BEACON),
+                (Some(SAGE_NS), "RadarMarkerClientUpdate") => (0xaf51_c3e2, 16, &[][..], RADAR),
+                (Some(SAGE_NS), "EvaAnnounceSpecialPowerReadyClientUpdate") => {
+                    (0xa220_e7d6, 28, COMMON, READY)
+                }
+                (Some(SAGE_NS), "EvaAnnounceClientCreate") => (0xd0ee_fddd, 28, COMMON, CREATE),
+                (_, name) => {
+                    return Err(invalid(path, format!("unsupported client update {name}")));
+                }
+            };
+        let allowed: Vec<_> = common
             .iter()
             .chain(specific)
             .map(|&(name, _, _)| name)
@@ -59,16 +86,16 @@ pub(super) fn encode(
             .collect();
         validate_attributes(node, &allowed, path)?;
         if has_content(node) {
-            return Err(invalid(path, "unexpected EVA client update content"));
+            return Err(invalid(path, "unexpected client update content"));
         }
-        let start = data.allocate(pointer, 0x1c)?;
+        let start = data.allocate(pointer, size)?;
         let parent = module_base(node, kind, start, data, false)?;
         let mut entries = vec![base(0x4cad_6edc, Table::record(vec![parent]))];
         if kind == 0xa220_e7d6 {
-            required(node, "SpecialPowerTemplate", path)?;
+            super::super::required_reference(node, "SpecialPowerTemplate", path)?;
         }
         for attr in node.attributes() {
-            if let Some(&(_, token, offset)) = COMMON
+            if let Some(&(_, token, offset)) = common
                 .iter()
                 .chain(specific)
                 .find(|&&(name, token, _)| matches!(token, EVA | POWER) && name == attr.name())
@@ -92,29 +119,29 @@ pub(super) fn encode(
             match token {
                 BOOL => data.payload[start + offset] = boolean(node, name, false, path)?,
                 UINT => {
-                    let value = node
-                        .attribute(name)
-                        .unwrap_or("0")
-                        .trim()
-                        .parse::<u32>()
-                        .map_err(|_| invalid(path, format!("invalid {name}")))?;
+                    let value = sage_uint(node.attribute(name).unwrap_or("0"), name, path)?;
                     data.word(start + offset, value);
+                }
+                STRING => {
+                    if let Some(value) = node.attribute(name) {
+                        data.string(start + offset, value)?;
+                    }
                 }
                 _ => {}
             }
         }
-        entries.extend(fields(start, COMMON));
+        entries.extend(fields(start, common));
         entries.extend(fields(start, specific));
-        items.push((0, update_module(kind, entries)));
+        items.push((0, update_module(kind, Table::record(entries))));
     }
     Ok(Target::Table(Table::array(count, items)))
 }
 
-fn update_module(kind: u32, entries: Vec<Entry>) -> Target {
+fn update_module(kind: u32, table: Table) -> Target {
     Target::Table(Table::sequence(vec![Entry::new(
         2,
         kind,
-        Target::Table(Table::record(entries)),
+        Target::Table(table),
     )]))
 }
 
@@ -135,12 +162,7 @@ fn large_group_audio(
     let parent = module_base(node, KIND, start, data, false)?;
     let mut entries = vec![base(0x4cad_6edc, Table::record(vec![parent]))];
     for (name, default, offset) in TIMINGS {
-        let value = node
-            .attribute(name)
-            .unwrap_or(default)
-            .trim()
-            .parse::<u32>()
-            .map_err(|_| invalid(path, format!("invalid {name}")))?;
+        let value = sage_uint(node.attribute(name).unwrap_or(default), name, path)?;
         data.word(start + offset, value);
         entries.push(Entry::named(name, UINT, Target::Data(start + offset)));
     }
@@ -167,17 +189,11 @@ fn large_group_audio(
             return Err(invalid(path, "expected LargeGroupAudioClientUpdate Key"));
         }
         validate_attributes(key, &[], path)?;
-        let mut content = significant_children(key);
-        let text = content
-            .next()
-            .filter(Node::is_text)
-            .and_then(|text| text.text());
-        let bytes = text
-            .and_then(windows_1252)
-            .filter(|_| content.next().is_none())
-            .ok_or_else(|| invalid(path, "expected a Windows-1252 audio key"))?;
+        if key.first_element_child().is_some() {
+            return Err(invalid(path, "unexpected child element in audio key"));
+        }
         let offset = first + index * 4;
-        data.word(offset, fast_hash(&bytes));
+        data.word(offset, string_hash_value(&scalar_text(key), "Key", path)?);
         items.push((0, Target::Data(offset)));
     }
     entries.push(Entry::named(
@@ -185,5 +201,5 @@ fn large_group_audio(
         0x58be_c727,
         Target::Table(Table::array(start + 0x10, items)),
     ));
-    Ok(update_module(KIND, entries))
+    Ok(update_module(KIND, Table::record(entries)))
 }

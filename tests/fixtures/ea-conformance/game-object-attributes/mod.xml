@@ -1,0 +1,28 @@
+<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+  <GameObject id="Checkplain" ><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="Checkcombined" FenceWidth="3.5" FenceXOffset="3.5" RemoveTerrainRadius="3.5" EmotionRange="3.5" FactoryExitWidth="3.5" FactoryExtraBibWidth="3.5" IsForbidden="true" IsPrerequisite="true" IsGrabbable="true" IsHarvestable="true" CrowdResponse="Sample" ForceLuaRegistration="true" KeepSelectableWhenDead="true" IsAutoBuilt="true" CanPathThroughGates="false" ExperienceScalarTable="Sample" BuildInProximityToSamePlayerStucture="false" BuildOnRequiredObjectKindOf="INFANTRY STRUCTURE"><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="Checkluafalse" ForceLuaRegistration="false"><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="Checkluaone" ForceLuaRegistration="1"><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="CheckFenceWidth" FenceWidth="3.5"><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="CheckFenceXOffset" FenceXOffset="3.5"><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="CheckRemoveTerrainRadius" RemoveTerrainRadius="3.5"><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="CheckEmotionRange" EmotionRange="3.5"><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="CheckFactoryExitWidth" FactoryExitWidth="3.5"><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="CheckFactoryExtraBibWidth" FactoryExtraBibWidth="3.5"><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="CheckIsForbidden" IsForbidden="true"><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="CheckIsPrerequisite" IsPrerequisite="true"><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="CheckIsGrabbable" IsGrabbable="true"><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="CheckIsHarvestable" IsHarvestable="true"><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="CheckCrowdResponse" CrowdResponse="Sample"><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="CheckForceLuaRegistration" ForceLuaRegistration="true"><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="CheckKeepSelectableWhenDead" KeepSelectableWhenDead="true"><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="CheckIsAutoBuilt" IsAutoBuilt="true"><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="CheckCanPathThroughGates" CanPathThroughGates="false"><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="CheckExperienceScalarTable" ExperienceScalarTable="Sample"><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="CheckBuildInProximityToSamePlayerStucture" BuildInProximityToSamePlayerStucture="false"><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="CheckBuildOnRequiredObjectKindOf" BuildOnRequiredObjectKindOf="INFANTRY STRUCTURE"><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="Checkmixed" Description="Desc" ExperienceScalarTable="Sample" EditorName="Name" CrowdResponse="Test" UnitIntro="Intro" UnitTypeIcon="Icon" ForceLuaRegistration="True"><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="Checkblank" CrowdResponse="" ExperienceScalarTable="" BuildOnRequiredObjectKindOf=""><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="Checknested" BuildOnRequiredObjectKindOf="VEHICLE" KindOf="INFANTRY" ForceLuaRegistration="true"><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="Checktyped" CrowdResponse="CrowdResponse:Test"><Body><PropBody id="Body"/></Body></GameObject>
+</AssetDeclaration>

@@ -1,0 +1,73 @@
+<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+<GameObject id="Root">
+  <Behaviors>
+    <SpawnBehavior id="Spawn" SpawnNumberData="2"><TriggeredBy>UpgradeA</TriggeredBy><ConflictsWith>UpgradeB</ConflictsWith><Die DeathTypes="ALL"/><SpawnTemplate>UnitA</SpawnTemplate><SpawnTemplate>UnitB</SpawnTemplate></SpawnBehavior>
+    <StealthDetectorUpdate id="See" RequiredUpgrade="Detect" PingSound="AudioEvent:Radar"><TriggeredBy>UpgradeC</TriggeredBy></StealthDetectorUpdate>
+  </Behaviors>
+  <Body><ShieldBody id="Hull" GrabObject="Grab" ShieldArmor="ArmorA" HealingBuffFX="Heal"><DamageRangeModifier Min="0%" Max="30%" AttributeModifier="Low"/><DamageRangeModifier Min="30%" Max="60%" AttributeModifier="Med"/></ShieldBody></Body>
+</GameObject>
+<GameObject id="Middle" inheritFrom="Root">
+  <Behaviors><SpawnBehavior id="Spawn"><TriggeredBy>UpgradeD</TriggeredBy><SpawnTemplate>UnitC</SpawnTemplate></SpawnBehavior></Behaviors>
+  <Body><ShieldBody id="Hull" ShieldEnabledFX="Enabled"><DamageRangeModifier Min="60%" Max="90%" AttributeModifier="High"/></ShieldBody></Body>
+</GameObject>
+<GameObject id="End" inheritFrom="Middle">
+  <Behaviors><SpawnBehavior id="Spawn" SpawnNumberData="4"><ConflictsWith>UpgradeE</ConflictsWith><SpawnTemplate>UnitD</SpawnTemplate></SpawnBehavior><StealthDetectorUpdate id="See" RequiredUpgrade=""><TriggeredBy>UpgradeF</TriggeredBy></StealthDetectorUpdate></Behaviors>
+  <Body><ShieldBody id="Hull" ShieldArmor="ArmorB" HealingBuffFX=""/></Body>
+</GameObject>
+<GameObject id="Sibling" inheritFrom="Middle" xmlns:xai="uri:ea.com:eala:asset:instance">
+  <Behaviors><SpawnBehavior id="Spawn" xai:joinAction="Overwrite"><SpawnTemplate>UnitE</SpawnTemplate></SpawnBehavior><StealthDetectorUpdate id="See" xai:joinAction="Remove"/></Behaviors>
+</GameObject>
+<GameObject id="ClearShield" inheritFrom="Middle">
+  <Body><ShieldBody id="Hull" ShieldArmor="" GrabObject=""/></Body>
+</GameObject>
+<GameObject id="Tech">
+  <Behaviors>
+    <TechUpgradeReceiver id="Receiver" FXLineBoneName="Bone">
+      <TriggeredBy>UpgradeA</TriggeredBy>
+      <ObjectFilter Rule="ANY" Relationship="ALLIES" StatusBitFlags="CAN_ATTACK">
+        <IncludeThing>First</IncludeThing><IncludeThing>Second</IncludeThing>
+      </ObjectFilter>
+    </TechUpgradeReceiver>
+    <StealthDetectorUpdate id="Detector" IRParticleSysBone="Beacon"><TriggeredBy>UpgradeC</TriggeredBy></StealthDetectorUpdate>
+  </Behaviors>
+  <Body><PropBody id="Body"/></Body>
+</GameObject>
+<GameObject id="Extend" inheritFrom="Tech">
+  <Behaviors>
+    <TechUpgradeReceiver id="Receiver"><ConflictsWith>UpgradeB</ConflictsWith>
+      <ObjectFilter Relationship="ENEMIES"><IncludeThing>Third</IncludeThing><ExcludeThing>Other</ExcludeThing></ObjectFilter>
+    </TechUpgradeReceiver>
+  </Behaviors>
+</GameObject>
+<GameObject id="Replace" inheritFrom="Extend" xmlns:xai="uri:ea.com:eala:asset:instance">
+  <Behaviors>
+    <TechUpgradeReceiver id="Receiver"><ObjectFilter xai:joinAction="Overwrite" Rule="NONE"><IncludeThing>New</IncludeThing></ObjectFilter></TechUpgradeReceiver>
+  </Behaviors>
+</GameObject>
+<GameObject id="ClearBone" inheritFrom="Extend">
+  <Behaviors><TechUpgradeReceiver id="Receiver" FXLineBoneName=""/></Behaviors>
+</GameObject>
+<GameObject id="ClearBeacon" inheritFrom="Extend">
+  <Behaviors><StealthDetectorUpdate id="Detector" IRParticleSysBone=""/></Behaviors>
+</GameObject>
+<GameObject id="ToggleBase">
+  <Behaviors>
+    <ToggleStatusSpecialAbilityUpdate id="Toggle" SpecialPowerTemplate="ProbePower" SpecialObjectAttachToBone="Bone" ContactPointOverride="Point">
+      <ToggleState><SkirmishAiInfo ToggleHint="TOGGLE_DEFAULT"/><Module ModuleId="First" TriggerType="TARGET_OBJECT"/></ToggleState>
+    </ToggleStatusSpecialAbilityUpdate>
+  </Behaviors>
+  <Body><PropBody id="Body"/></Body>
+</GameObject>
+<GameObject id="ToggleMore" inheritFrom="ToggleBase">
+  <Behaviors><ToggleStatusSpecialAbilityUpdate id="Toggle" ContactPointOverride="">
+    <ToggleState><SkirmishAiInfo ToggleHint="TOGGLE_DEFAULT"/><Module ModuleId="Second" TriggerType="TARGET_OBJECT"/></ToggleState>
+  </ToggleStatusSpecialAbilityUpdate></Behaviors>
+</GameObject>
+<GameObject id="Priority">
+  <AI><AIUpdate id="AI" AttackPriority="Target"/></AI>
+  <Body><PropBody id="Body"/></Body>
+</GameObject>
+<GameObject id="ClearPriority" inheritFrom="Priority">
+  <AI><AIUpdate id="AI" AttackPriority=""/></AI>
+</GameObject>
+</AssetDeclaration>

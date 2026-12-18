@@ -1,7 +1,7 @@
 use super::super::binary::BinaryData;
 use super::super::tokenized::{Entry, Table, Target};
 use super::super::{
-    AssetReference, finite_number, sage_time, sage_uint, significant_children, text_value,
+    AssetReference, finite_number, reference_value, sage_time, sage_uint, significant_children,
     validate_attributes,
 };
 use super::behaviors_basic::module_base;
@@ -82,7 +82,7 @@ pub(super) fn encode(
     let mut crates = Vec::new();
     while let Some(child) = children.next_if(|child| child.has_tag_name((SAGE_NS, "CrateList"))) {
         validate_attributes(child, &[], path)?;
-        let value = text_value(child, path)?;
+        let value = reference_value(child, path)?;
         crates.push(reference(
             value,
             "GameObject",

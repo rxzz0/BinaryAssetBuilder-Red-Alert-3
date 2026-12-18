@@ -451,7 +451,8 @@ impl AnimationEncoder<'_, '_> {
     }
 
     fn string(&mut self, node: Node<'_, '_>, name: &str, offset: usize) -> io::Result<()> {
-        if let Some(text) = node.attribute(name).filter(|text| !text.is_empty()) {
+        // EA allocates a terminated string even for an explicitly empty field.
+        if let Some(text) = node.attribute(name) {
             self.data.string(offset, text)?;
         }
         Ok(())

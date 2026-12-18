@@ -1,8 +1,8 @@
 use super::binary::BinaryData;
 use super::global_ui::{filter_reference_types, object_filter};
 use super::{
-    Marshaled, asset_reference, fast_hash, finite_number, percentage, sage_time,
-    significant_children, text_value, validate_attributes,
+    Marshaled, asset_reference, fast_hash, finite_number, percentage, reference_value, sage_time,
+    significant_children, validate_attributes,
 };
 use crate::compile::{SAGE_NS, has_content, invalid, required};
 use roxmltree::Node;
@@ -139,13 +139,10 @@ pub(super) fn compile(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> 
         binary.word(20 + 4 * index, kind.encode(value, name, path)?);
     }
     for (index, name) in FLAGS.into_iter().enumerate() {
-        binary.payload[508 + index] = match node.attribute(name).unwrap_or("false").trim() {
-            "true" | "1" => 1,
-            "false" | "0" => 0,
-            _ => return Err(invalid(path, format!("invalid AI personality {name}"))),
-        };
+        binary.payload[508 + index] =
+            super::sage_bool(node.attribute(name).unwrap_or("false"), name, path)?;
     }
-    binary.string(4, required(node, "PersonalityType", path)?)?;
+    binary.string(4, super::string_attribute(node, "PersonalityType", path)?)?;
     if let Some(ui_name) = node.attribute("PersonalityUIName") {
         binary.string(12, ui_name)?;
     }
@@ -165,18 +162,28 @@ pub(super) fn compile(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> 
         let name = item.tag_name().name();
         let index = child_index(item, path)?;
         let import = match name {
-            "Side" => Some((text_value(item, path)?, "PlayerTemplate")),
+            "Side" => Some((reference_value(item, path)?, "PlayerTemplate")),
             "PowerChoice" => item
                 .attribute("PlayerPower")
                 .map(|value| (value, "PlayerTech")),
-            "StrategicState" => {
-                Some((required(item, "State", path)?, "AIStrategicStateDefinition"))
-            }
-            "BudgetState" => Some((required(item, "State", path)?, "AIBudgetStateDefinition")),
-            "BuildState" => Some((required(item, "State", path)?, "AIBuildStateDefinition")),
-            "OpeningMove" => Some((required(item, "Name", path)?, "SkirmishOpeningMove")),
+            "StrategicState" => Some((
+                super::required_reference(item, "State", path)?,
+                "AIStrategicStateDefinition",
+            )),
+            "BudgetState" => Some((
+                super::required_reference(item, "State", path)?,
+                "AIBudgetStateDefinition",
+            )),
+            "BuildState" => Some((
+                super::required_reference(item, "State", path)?,
+                "AIBuildStateDefinition",
+            )),
+            "OpeningMove" => Some((
+                super::required_reference(item, "Name", path)?,
+                "SkirmishOpeningMove",
+            )),
             IN_TROUBLE => Some((
-                required(item, "ObjectLostFilter", path)?,
+                super::required_reference(item, "ObjectLostFilter", path)?,
                 "ObjectFilterAsset",
             )),
             _ => None,
@@ -196,7 +203,10 @@ pub(super) fn compile(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> 
                     "Personality" => ("AIPersonalityDefinition", &mut secondary),
                     _ => continue,
                 };
-                let value = required(item, attr.name(), path)?;
+                let value = super::required_reference(item, attr.name(), path)?;
+                if value.is_empty() {
+                    continue;
+                }
                 let id = asset_reference(reference_name(value), target, path)?;
                 data.reference_types.push(id.type_id);
                 data.references.push(id.into());
@@ -352,20 +362,23 @@ fn write_item(
     match name {
         "Side" => {
             binary.word(offset, ordinal);
-            data.imports.push(offset as u32);
+            if ordinal != 0 {
+                data.imports.push(offset as u32);
+            }
         }
         "PersonalityMap" => {
             validate_attributes(node, &["Side", "Personality"], path)?;
-            required(node, "Side", path)?;
-            required(node, "Personality", path)?;
+            super::required_reference(node, "Side", path)?;
+            super::required_reference(node, "Personality", path)?;
             binary.word(offset, ordinal);
             binary.word(offset + 4, secondary);
-            let offsets = [offset as u32, offset as u32 + 4];
-            data.imports.extend(if ordinal < secondary {
-                offsets
-            } else {
-                [offsets[1], offsets[0]]
-            });
+            let mut slots = [(ordinal, offset), (secondary, offset + 4)];
+            slots.sort_by_key(|&(index, _)| index);
+            for (index, address) in slots {
+                if index != 0 {
+                    data.imports.push(address as u32);
+                }
+            }
         }
         "UnitCap" => {
             validate_attributes(node, &["Cap", "Difficulty"], path)?;
@@ -402,7 +415,7 @@ fn write_item(
             binary.word(offset + 4, event);
             binary.word(
                 offset + 8,
-                fast_hash(required(node, "FeedbackKey", path)?.as_bytes()),
+                super::string_hash_attribute(node, "FeedbackKey", path)?,
             );
         }
         "SkirmishGameEventFeedback" => {
@@ -422,7 +435,7 @@ fn write_item(
             binary.word(offset, event);
             binary.word(
                 offset + 4,
-                fast_hash(required(node, "FeedbackKey", path)?.as_bytes()),
+                super::string_hash_attribute(node, "FeedbackKey", path)?,
             );
         }
         "PowerChoice" => {
@@ -438,14 +451,18 @@ fn write_item(
             validate_attributes(node, &["id", "State", "Difficulty"], path)?;
             binary.word(offset + 4, ordinal);
             binary.word(offset + 8, difficulty()?);
-            data.imports.push((offset + 4) as u32);
+            if ordinal != 0 {
+                data.imports.push((offset + 4) as u32);
+            }
         }
         "OpeningMove" => {
             validate_attributes(node, &["Name", "Weight", "Difficulty"], path)?;
             binary.word(offset, ordinal);
             binary.word(offset + 4, value("Weight", "100%", Percent)?);
             binary.word(offset + 8, difficulty()?);
-            data.imports.push(offset as u32);
+            if ordinal != 0 {
+                data.imports.push(offset as u32);
+            }
             let mut children = significant_children(node);
             if let Some(heuristic) = children.next() {
                 if !heuristic.has_tag_name((SAGE_NS, "Heuristic")) || children.next().is_some() {
@@ -512,7 +529,7 @@ fn write_item(
             )?;
             binary.word(
                 offset,
-                fast_hash(required(node, "FeedbackKey", path)?.as_bytes()),
+                super::string_hash_attribute(node, "FeedbackKey", path)?,
             );
             for (index, ordinal) in [(4, ordinal), (8, secondary)] {
                 if ordinal != 0 {
@@ -578,7 +595,9 @@ fn write_item(
                 );
             }
             binary.word(offset + 24, ordinal);
-            data.imports.push((offset + 24) as u32);
+            if ordinal != 0 {
+                data.imports.push((offset + 24) as u32);
+            }
         }
         _ => unreachable!("unsupported AI personality record"),
     }
@@ -660,11 +679,8 @@ impl FieldKind {
         let error = || invalid(path, format!("invalid AI personality {field}"));
         match self {
             Float => Ok(finite_number(value, field, path)?.to_bits()),
-            Signed => value
-                .parse::<i32>()
-                .map(|number| number as u32)
-                .map_err(|_| error()),
-            Unsigned => value.parse::<u32>().map_err(|_| error()),
+            Signed => super::sage_int(value, field, path),
+            Unsigned => super::sage_uint(value, field, path),
             Percent => Ok(percentage(value, field, path)?.to_bits()),
             Time => Ok(sage_time(value, field, path)?.to_bits()),
             Difficulty => value.split_ascii_whitespace().try_fold(0, |flags, name| {

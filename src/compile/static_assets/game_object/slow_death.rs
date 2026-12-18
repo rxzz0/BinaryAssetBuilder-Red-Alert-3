@@ -230,11 +230,15 @@ pub(super) fn encode(
                         .filter(Node::is_text)
                         .filter_map(|node| node.text())
                         .collect();
-                    let id = asset_reference(text.trim(), reference_kind, path)?;
-                    references.push(id.into());
-                    reference_types.push(id.type_id);
+                    let ordinal = super::passive_area::reference(
+                        &text,
+                        reference_kind,
+                        path,
+                        references,
+                        reference_types,
+                    )?;
                     let target = first + index * 4;
-                    data.word(target, references.len() as u32);
+                    data.word(target, ordinal);
                     values.push((0, Target::Data(target)));
                 }
                 Table::array(offset + 4, values)

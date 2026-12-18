@@ -1,8 +1,8 @@
 use super::super::binary::BinaryData;
 use super::super::tokenized::{Entry, Table, Target};
 use super::super::{
-    AssetReference, asset_reference, finite_number, percentage, required_element, sage_time,
-    significant_children, text_value, validate_attributes,
+    AssetReference, finite_number, percentage, reference_value, required_element, sage_time,
+    significant_children, validate_attributes,
 };
 use super::behaviors_basic::{base, encode_die_mux, module_base, optional_vector};
 use super::draws::{boolean, fields};
@@ -218,7 +218,7 @@ pub(super) fn encode(
             .filter(|child| child.has_tag_name((SAGE_NS, "ModifierToGiveOnExit")))
         {
             modifiers.push(super::passive_area::reference(
-                text_value(*child, path)?,
+                reference_value(*child, path)?,
                 "AttributeModifier",
                 path,
                 references,
@@ -317,7 +317,7 @@ pub(super) fn encode(
     {
         if transport.is_none() {
             modifiers.push(super::passive_area::reference(
-                text_value(child, path)?,
+                reference_value(child, path)?,
                 "AttributeModifier",
                 path,
                 references,
@@ -341,7 +341,7 @@ pub(super) fn encode(
         data.word(
             offset,
             object_id(
-                required(child, "ThingTemplate", path)?,
+                super::super::required_reference(child, "ThingTemplate", path)?,
                 path,
                 reference_types,
             )?,
@@ -568,7 +568,7 @@ fn transport_fields(
                 }
             }
             FLOAT => data.word(field, finite_number(value, name, path)?.to_bits()),
-            DURATION => data.word(field, unsigned(value, name, path)?.div_ceil(200)),
+            DURATION => data.word(field, super::super::duration_frames(value)),
             KIND_OF => super::fields::write_kind_of(value, field, data)?,
             CONDITION => {
                 if let Some(value) = node.attribute(name) {
@@ -877,10 +877,7 @@ pub(super) fn object_id(
     path: &std::path::Path,
     reference_types: &mut Vec<u32>,
 ) -> io::Result<u32> {
-    let name = value.split_once('\\').map_or(value, |(name, _)| name);
-    let id = asset_reference(name, "GameObject", path)?;
-    reference_types.push(id.type_id);
-    Ok(id.instance_id)
+    super::super::weak_reference_id(value, "GameObject", path, reference_types)
 }
 
 fn disabled_flags(value: &str, path: &std::path::Path) -> io::Result<u32> {

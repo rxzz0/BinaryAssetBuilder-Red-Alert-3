@@ -1,0 +1,30 @@
+<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+  <W3DHierarchy id="pivot"><Pivot Name="Root"><Translation X="0" Y="0" Z="0"/><Rotation X="0" Y="0" Z="0" W="1"/><FixupMatrix/></Pivot></W3DHierarchy>
+  <MappableKey id="key" KeyDef="&#233;"/>
+  <MappableKey id="blankkey" KeyDef=""/>
+  <HotKeySlot id="slot" Name="&#220;bersicht"/>
+  <HotKeySlot id="blankslot" Name=""/>
+  <Language id="font"><Separators/><UnicodeFontName>Caf&#233;</UnicodeFontName></Language>
+  <Language id="emptyfont"><Separators/><UnicodeFontName/></Language>
+  <Language id="desc"><Separators/><UnicodeFontName>Arial</UnicodeFontName><FontInfo><FontTitle>DefaultWindowFont</FontTitle><Font Name="Caf&#233;" Size="12"/></FontInfo></Language>
+  <EngagingContent id="engage" TitleId="" DescId="" ImageId=""/>
+  <EngagingContentSequence id="mapname" MapName="M&#252;nchen"/>
+  <MultiplayerColor id="color"><RGBColor R="255"/><RGBNightColor/><TooltipName>Gr&#252;n</TooltipName><AvailableInMetaGame>true</AvailableInMetaGame></MultiplayerColor>
+  <MultiplayerColor id="emptycolor"><RGBColor R="255"/><RGBNightColor/><TooltipName></TooltipName><AvailableInMetaGame>false</AvailableInMetaGame></MultiplayerColor>
+  <MultiplayerColor id="boolcolor"><RGBColor R="255"/><RGBNightColor A="0"/><TooltipName>Green</TooltipName><AvailableInMetaGame>True</AvailableInMetaGame></MultiplayerColor>
+  <GameObject id="shader"><Draws><StreamDraw id="Draw"><FXShader ShaderName="Caf&#233;.fx"/></StreamDraw></Draws><Body><PropBody id="Body"/></Body></GameObject>
+  <SkirmishOpeningMove id="move" Side="R&#233;sistance"/>
+  <GraphicsHardware id="graphics"><Device VendorId="1" DeviceId="2" Name="Sp&#233;cial" Level="HIGH"/></GraphicsHardware>
+  <DLContent id="patch" PackageNumber="1"><Patch Name="Sp&#233;cial" PatchNumber="1"/></DLContent>
+  <AutoParticleSystemSettings id="particle">
+    <FireSmall ParticlePrefix="" ParticleSystemId="Steam" ParticleMax="2"/>
+    <FireMedium ParticlePrefix="" ParticleSystemId="Steam" ParticleMax="2"/>
+    <FireLarge ParticlePrefix="" ParticleSystemId="Steam" ParticleMax="2"/>
+    <SmokeSmall ParticlePrefix="" ParticleSystemId="Steam" ParticleMax="2"/>
+    <SmokeMedium ParticlePrefix="" ParticleSystemId="Steam" ParticleMax="2"/>
+    <SmokeLarge ParticlePrefix="" ParticleSystemId="Steam" ParticleMax="2"/>
+    <Aflame ParticlePrefix="" ParticleSystemId="Steam" ParticleMax="2"/>
+  </AutoParticleSystemSettings>
+  <Language id="fontstyle"><Separators/><UnicodeFontName>Arial</UnicodeFontName><FontInfo><FontTitle>DefaultWindowFont</FontTitle><Font Name="Arial" Size="0x10" Bold="True"/></FontInfo></Language>
+  <HotKeySlot id="ver" Name="Help" VersionAdded="0x00000002"/>
+</AssetDeclaration>

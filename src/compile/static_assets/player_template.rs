@@ -2,8 +2,8 @@ use super::ai_strategic::{boolean_bytes, enum_index};
 use super::binary::BinaryData;
 use super::global_ui::{filter_reference_types, object_filter};
 use super::{
-    Marshaled, asset_reference, color, finite_number, percentage, required_element,
-    significant_children, text_value, validate_attributes, write_import,
+    Marshaled, color, finite_number, percentage, reference_value, required_element,
+    significant_children, validate_attributes, write_import,
 };
 use crate::compile::{SAGE_NS, has_content, invalid, required};
 use roxmltree::Node;
@@ -91,7 +91,10 @@ pub(super) fn compile(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> 
         }
     }
     for (field, offset, fallback) in INTEGERS {
-        data.word(offset, unsigned(value(field, fallback), field, path)?);
+        data.word(
+            offset,
+            super::sage_uint(value(field, fallback), field, path)?,
+        );
     }
     data.word(
         184,
@@ -102,7 +105,7 @@ pub(super) fn compile(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> 
     for (i, raw) in modifiers.enumerate() {
         data.word(
             start + 4 * i,
-            unsigned(raw, "ResourceModifierValueList", path)?,
+            super::sage_uint(raw, "ResourceModifierValueList", path)?,
         );
     }
     for attr in node
@@ -130,7 +133,7 @@ pub(super) fn compile(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> 
     if let Some(alert) = children.next_if(|child| child.has_tag_name((SAGE_NS, "RedAlertTemplate")))
     {
         let id = weak_reference(
-            text_value(alert, path)?,
+            reference_value(alert, path)?,
             "RedAlertTemplate",
             path,
             &mut result,
@@ -167,7 +170,7 @@ pub(super) fn compile(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> 
         }
         let offset = start + 16 * i;
         write_import(
-            text_value(object, path)?,
+            reference_value(object, path)?,
             "GameObject",
             offset,
             &mut data,
@@ -193,13 +196,7 @@ pub(super) fn compile(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> 
         let entries = take_list(&mut children, tag);
         let start = data.list(offset, entries.len(), 8)?;
         for (i, entry) in entries.into_iter().enumerate() {
-            validate_leaf(entry, &["Account", "Amount"], path)?;
-            for (j, field) in ["Account", "Amount"].into_iter().enumerate() {
-                data.word(
-                    start + 8 * i + 4 * j,
-                    unsigned(required(entry, field, path)?, field, path)?,
-                );
-            }
+            data.money_transaction(start + 8 * i, entry)?;
         }
     }
     let beacons = take_list(&mut children, "AIBeaconSettings");
@@ -253,7 +250,7 @@ pub(super) fn compile(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> 
         validate_leaf(bonus, &bonus_attrs, path)?;
         let offset = start + 28 * i;
         write_import(
-            required(bonus, "RequiredTech", path)?,
+            super::required_reference(bonus, "RequiredTech", path)?,
             "PlayerTech",
             offset,
             &mut data,
@@ -298,7 +295,7 @@ fn write_reference_list(
     let start = data.list(offset, entries.len(), 4)?;
     for (i, entry) in entries.into_iter().enumerate() {
         write_import(
-            text_value(entry, data.path)?,
+            reference_value(entry, data.path)?,
             kind,
             start + 4 * i,
             data,
@@ -309,10 +306,7 @@ fn write_reference_list(
 }
 
 fn weak_reference(raw: &str, kind: &str, path: &Path, result: &mut Marshaled) -> io::Result<u32> {
-    let name = raw.split_once('\\').map_or(raw, |(name, _)| name);
-    let id = asset_reference(name, kind, path)?;
-    result.reference_types.push(id.type_id);
-    Ok(id.instance_id)
+    super::weak_reference_id(raw, kind, path, &mut result.reference_types)
 }
 
 fn validate_leaf(node: Node<'_, '_>, attributes: &[&str], path: &Path) -> io::Result<()> {
@@ -324,10 +318,4 @@ fn validate_leaf(node: Node<'_, '_>, attributes: &[&str], path: &Path) -> io::Re
         ));
     }
     Ok(())
-}
-
-fn unsigned(raw: &str, field: &str, path: &Path) -> io::Result<u32> {
-    raw.trim()
-        .parse()
-        .map_err(|_| invalid(path, format!("invalid {field}")))
 }

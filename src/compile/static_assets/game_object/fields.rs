@@ -2,11 +2,16 @@ use super::super::binary::BinaryData;
 use super::super::{AssetReference, asset_reference, fast_hash, production_queue_type};
 use crate::compile::{XML_NS, invalid};
 use roxmltree::{Document, Node};
-use std::collections::HashMap;
 use std::io;
 use std::sync::OnceLock;
 
 const REAL_FIELDS: &[(&str, usize)] = &[
+    ("FenceWidth", 0x50),
+    ("FenceXOffset", 0x54),
+    ("RemoveTerrainRadius", 0x58),
+    ("EmotionRange", 0x5c),
+    ("FactoryExitWidth", 0x68),
+    ("FactoryExtraBibWidth", 0x6c),
     ("BuildTime", 0x84),
     ("MinZIncreaseForVoiceMoveToHigherGround", 0xa8),
     ("CampnessValueRadius", 0xb4),
@@ -24,6 +29,19 @@ const REAL_FIELDS: &[(&str, usize)] = &[
     ("InvisibilityOpacityMin", 0x16c),
     ("InvisibilityOpacityMax", 0x170),
     ("EvaEventSecondDamageFarFromFirstScanRange", 0x17c),
+];
+
+const BOOL_FIELDS: &[(&str, usize)] = &[
+    ("IsTrainable", 0x241),
+    ("IsForbidden", 0x242),
+    ("IsPrerequisite", 0x243),
+    ("IsGrabbable", 0x244),
+    ("IsHarvestable", 0x245),
+    ("ForceLuaRegistration", 0x246),
+    ("KeepSelectableWhenDead", 0x247),
+    ("IsAutoBuilt", 0x248),
+    ("CanPathThroughGates", 0x249),
+    ("BuildInProximityToSamePlayerStucture", 0x24a),
 ];
 
 const INTEGER_FIELDS: &[(&str, usize)] = &[
@@ -82,7 +100,9 @@ pub(super) fn encode(
         "MaxSimultaneousOfType",
         "RefundValue",
         "TransportSlotCount",
-        "IsTrainable",
+        "CrowdResponse",
+        "ExperienceScalarTable",
+        "BuildOnRequiredObjectKindOf",
         "EvaEventSecondDamageFarFromFirstTimeoutMS",
         "UnitIntro",
         "UnitTypeIcon",
@@ -103,13 +123,16 @@ pub(super) fn encode(
         }
         if attribute.namespace().is_none()
             && (ENCODED.contains(&attribute.name())
-                || [REAL_FIELDS, INTEGER_FIELDS, UNSIGNED_FIELDS, TIME_FIELDS]
-                    .iter()
-                    .flat_map(|fields| fields.iter())
-                    .any(|&(name, _)| name == attribute.name())
-                || schema_defaults()
-                    .get(attribute.name())
-                    .is_some_and(|default| default == attribute.value()))
+                || [
+                    BOOL_FIELDS,
+                    REAL_FIELDS,
+                    INTEGER_FIELDS,
+                    UNSIGNED_FIELDS,
+                    TIME_FIELDS,
+                ]
+                .iter()
+                .flat_map(|fields| fields.iter())
+                .any(|&(name, _)| name == attribute.name()))
         {
             continue;
         }
@@ -209,36 +232,37 @@ pub(super) fn encode(
             .parse::<u8>()
             .map_err(|_| invalid(data.path, "invalid TransportSlotCount"))?;
     }
-    data.payload[0x241] = super::draws::boolean(node, "IsTrainable", true, data.path)?;
+    for &(name, offset) in BOOL_FIELDS {
+        if let Some(value) = node.attribute(name) {
+            data.payload[offset] = super::super::sage_bool(value, name, data.path)?;
+        }
+    }
+    if let Some(flags) = node.attribute("BuildOnRequiredObjectKindOf") {
+        write_kind_of(flags, 0x134, data)?;
+    }
+    if let Some(table) = node.attribute("ExperienceScalarTable") {
+        data.string(0x114, table)?;
+    }
     for &(name, offset) in INTEGER_FIELDS {
         if let Some(value) = node.attribute(name) {
-            let number = value
-                .parse::<i32>()
-                .map_err(|_| invalid(data.path, format!("invalid {name}")))?;
-            data.word(offset, number as u32);
+            data.word(offset, super::super::sage_int(value, name, data.path)?);
         }
     }
     for &(name, offset) in UNSIGNED_FIELDS {
         if let Some(value) = node.attribute(name) {
-            let number = value
-                .parse::<u32>()
-                .map_err(|_| invalid(data.path, format!("invalid {name}")))?;
-            data.word(offset, number);
+            data.word(offset, super::super::sage_uint(value, name, data.path)?);
         }
     }
     for &(name, offset) in REAL_FIELDS {
         if let Some(value) = node.attribute(name) {
-            data.word(offset, finite_float(value, name, data.path)?.to_bits());
+            data.word(
+                offset,
+                finite_float(value, name, data.path)?.to_bits(),
+            );
         }
     }
     if let Some(value) = node.attribute("EvaEventSecondDamageFarFromFirstTimeoutMS") {
-        let milliseconds = value.trim().parse::<u32>().map_err(|_| {
-            invalid(
-                data.path,
-                "invalid EvaEventSecondDamageFarFromFirstTimeoutMS",
-            )
-        })?;
-        data.word(0x180, milliseconds.div_ceil(200));
+        data.word(0x180, super::super::duration_frames(value));
     }
     if let Some(value) = node.attribute("ProductionQueueType") {
         data.word(
@@ -297,6 +321,7 @@ pub(super) fn encode(
             "ButtonImageTransformed" => (0xa0, "PackedTextureImage"),
             "HealthBar" => (0x174, "HealthBarTemplate"),
             "UnitTypeIcon" => (0x164, "UnitTypeIcon"),
+            "CrowdResponse" => (0xac, "CrowdResponse"),
             "UnitIntro" => (0x184, "UnitIntro"),
             _ => continue,
         };
@@ -310,7 +335,7 @@ pub(super) fn encode(
                 "invalid HealthBarTemplate weak reference",
             ));
         }
-        if matches!(name, "UnitIntro" | "UnitTypeIcon") {
+        if matches!(name, "UnitIntro" | "UnitTypeIcon" | "CrowdResponse") {
             let ordinal = super::passive_area::reference(
                 value,
                 kind,
@@ -383,31 +408,6 @@ fn kind_of() -> &'static [String] {
         doc.descendants()
             .filter(|node| node.tag_name().name() == "enumeration")
             .filter_map(|node| node.attribute("value").map(str::to_owned))
-            .collect()
-    })
-}
-
-fn schema_defaults() -> &'static HashMap<String, String> {
-    static VALUES: OnceLock<HashMap<String, String>> = OnceLock::new();
-    VALUES.get_or_init(|| {
-        let doc = Document::parse(include_str!(
-            "../../../../schemas/ra3/xsd/AssetTypeGameObject.xsd"
-        ))
-        .unwrap();
-        doc.descendants()
-            .find(|node| {
-                node.tag_name().name() == "complexType"
-                    && node.attribute("name") == Some("GameObject")
-            })
-            .unwrap()
-            .descendants()
-            .filter(|node| node.tag_name().name() == "attribute")
-            .filter_map(|node| {
-                Some((
-                    node.attribute("name")?.to_owned(),
-                    node.attribute("default")?.to_owned(),
-                ))
-            })
             .collect()
     })
 }
@@ -501,7 +501,7 @@ mod tests {
     }
 
     #[test]
-    fn accepts_only_schema_defaults_for_unencoded_fields() {
+    fn accepts_root_fields_and_rejects_invalid_values() {
         const BARE: &[u8] = include_bytes!("../../../../tests/fixtures/game-object-bare.bin");
         for (attributes, accepted) in [
             (
@@ -510,7 +510,9 @@ mod tests {
             ),
             ("TransportSlotCount=\"1\"", true),
             ("TransportSlotCount=\"256\"", false),
-            ("FenceWidth=\"1\"", false),
+            ("FenceWidth=\"1\"", true),
+            ("ForceLuaRegistration=\"true\"", true),
+            ("ForceLuaRegistration=\"bad\"", false),
         ] {
             let xml =
                 format!("<GameObject xmlns=\"uri:ea.com:eala:asset\" id=\"Bare\" {attributes} />");

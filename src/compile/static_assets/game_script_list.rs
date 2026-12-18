@@ -1,8 +1,8 @@
 use super::binary::BinaryData;
 use super::fx_list::validate_leaf;
 use super::{Marshaled, hash_name, significant_children, validate_attributes, write_import};
-use crate::compile::{SAGE_NS, invalid, windows_1252};
-use crate::hash::asset_string_hash;
+use crate::compile::{SAGE_NS, invalid};
+
 use roxmltree::Node;
 use std::{io, path::Path};
 
@@ -147,9 +147,7 @@ fn object_reference(
 }
 
 fn script_hash(name: &str, path: &Path) -> io::Result<u32> {
-    let bytes = windows_1252(name)
-        .ok_or_else(|| invalid(path, "script name contains characters outside Windows-1252"))?;
-    Ok(asset_string_hash(&bytes))
+    super::string_hash_value(name, "script name", path)
 }
 
 fn optional_child<'a, 'input>(

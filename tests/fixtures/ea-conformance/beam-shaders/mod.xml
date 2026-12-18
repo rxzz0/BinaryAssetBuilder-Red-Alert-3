@@ -1,0 +1,149 @@
+<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+  <ConnectionLineManager id="Links">
+    <FXShader ShaderName="Infantry.fx" TechniqueIndex="255" TechniqueName="Detail">
+      <Constants>
+        <Texture Name="DiffuseTexture">
+          <Value>MeshProbeTexture</Value>
+        </Texture>
+        <Float Name="Color">
+          <Value>1.25E+2</Value>
+          <Value>NaN</Value>
+          <Value>INF</Value>
+          <Value>-INF</Value>
+        </Float>
+        <Int Name="">
+          <Value>-2147483648</Value>
+        </Int>
+        <Bool Name="Enabled">
+          <Value> 0 </Value>
+        </Bool>
+        <Texture Name="Other">
+          <Value>Texture:OtherSkin</Value>
+        </Texture>
+        <Texture Name="DiffuseTexture">
+          <Value>MeshProbeTexture</Value>
+        </Texture>
+        <Texture Name="Unused">
+          <Value />
+        </Texture>
+      </Constants>
+    </FXShader>
+  </ConnectionLineManager>
+  <ConnectionLineManager id="LinksChild" inheritFrom="Links">
+    <FXShader TechniqueIndex="2">
+      <Constants>
+        <Texture Name="Additional">
+          <Value>SkinB</Value>
+        </Texture>
+        <Float Name="Color">
+          <Value>0.45</Value>
+        </Float>
+      </Constants>
+    </FXShader>
+  </ConnectionLineManager>
+  <GameObject id="Beams">
+    <Draws>
+      <LaserDraw id="Laser" UseDistortionShader="true">
+        <FXShader ShaderName="Infantry.fx" TechniqueIndex="255" TechniqueName="Detail">
+          <Constants>
+            <Texture Name="DiffuseTexture">
+              <Value>MeshProbeTexture</Value>
+            </Texture>
+            <Float Name="Color">
+              <Value>1.25E+2</Value>
+              <Value>NaN</Value>
+              <Value>INF</Value>
+              <Value>-INF</Value>
+            </Float>
+            <Int Name="">
+              <Value>-2147483648</Value>
+            </Int>
+            <Bool Name="Enabled">
+              <Value> 0 </Value>
+            </Bool>
+            <Texture Name="Other">
+              <Value>Texture:OtherSkin</Value>
+            </Texture>
+            <Texture Name="DiffuseTexture">
+              <Value>MeshProbeTexture</Value>
+            </Texture>
+            <Texture Name="Unused">
+              <Value />
+            </Texture>
+          </Constants>
+        </FXShader>
+        <ObjectStatusValidation ForbiddenStatus="SOLD" RequiredStatus="CAN_ATTACK" />
+      </LaserDraw>
+      <StreamDraw id="Stream" HitFx="Hit">
+        <FXShader ShaderName="Infantry.fx" TechniqueIndex="255" TechniqueName="Detail">
+          <Constants>
+            <Texture Name="DiffuseTexture">
+              <Value>MeshProbeTexture</Value>
+            </Texture>
+            <Float Name="Color">
+              <Value>1.25E+2</Value>
+              <Value>NaN</Value>
+              <Value>INF</Value>
+              <Value>-INF</Value>
+            </Float>
+            <Int Name="">
+              <Value>-2147483648</Value>
+            </Int>
+            <Bool Name="Enabled">
+              <Value> 0 </Value>
+            </Bool>
+            <Texture Name="Other">
+              <Value>Texture:OtherSkin</Value>
+            </Texture>
+            <Texture Name="DiffuseTexture">
+              <Value>MeshProbeTexture</Value>
+            </Texture>
+            <Texture Name="Unused">
+              <Value />
+            </Texture>
+          </Constants>
+        </FXShader>
+        <ParticleSystems>
+          <ParticleSys>Cloud</ParticleSys>
+          <ParticleSys />
+        </ParticleSystems>
+      </StreamDraw>
+    </Draws>
+    <Body>
+      <PropBody id="Hull" />
+    </Body>
+  </GameObject>
+  <GameObject id="BeamsChild" inheritFrom="Beams">
+    <Draws>
+      <LaserDraw id="Laser">
+        <FXShader TechniqueIndex="2">
+          <Constants>
+            <Texture Name="Additional">
+              <Value>SkinB</Value>
+            </Texture>
+            <Float Name="Color">
+              <Value>0.45</Value>
+            </Float>
+          </Constants>
+        </FXShader>
+      </LaserDraw>
+      <StreamDraw id="Stream">
+        <FXShader TechniqueIndex="2">
+          <Constants>
+            <Texture Name="Additional">
+              <Value>SkinB</Value>
+            </Texture>
+            <Float Name="Color">
+              <Value>0.45</Value>
+            </Float>
+          </Constants>
+        </FXShader>
+      </StreamDraw>
+    </Draws>
+  </GameObject>
+  <ConnectionLineManager id="LinksNew" inheritFrom="LinksChild" xmlns:xai="uri:ea.com:eala:asset:instance">
+    <FXShader xai:joinAction="Overwrite" ShaderName="Simple.fx">
+      <Constants />
+    </FXShader>
+  </ConnectionLineManager>
+</AssetDeclaration>

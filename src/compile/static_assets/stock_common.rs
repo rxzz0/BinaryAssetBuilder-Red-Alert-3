@@ -159,7 +159,7 @@ pub(super) fn language(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled>
     ] {
         data.string(offset, separators.attribute(field).unwrap_or(default))?;
     }
-    data.string(28, text_value(font_name, path)?)?;
+    data.string(28, &super::string_element(font_name, path)?)?;
     let fonts: Vec<_> = children.collect();
     let start = data.list(36, fonts.len(), 20)?;
     for (index, font) in fonts.into_iter().enumerate() {
@@ -191,17 +191,11 @@ pub(super) fn language(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled>
             )?,
         );
         validate_attributes(*desc, &["Name", "Size", "Bold"], path)?;
-        data.string(offset + 4, required(*desc, "Name", path)?)?;
-        let size = required(*desc, "Size", path)?
-            .trim()
-            .parse::<u32>()
-            .map_err(|_| invalid(path, "invalid font Size"))?;
+        data.string(offset + 4, super::string_attribute(*desc, "Name", path)?)?;
+        let size = super::sage_uint(required(*desc, "Size", path)?, "Size", path)?;
         data.word(offset + 12, size);
-        data.payload[offset + 16] = match desc.attribute("Bold").unwrap_or("false") {
-            "true" | "1" => 1,
-            "false" | "0" => 0,
-            _ => return Err(invalid(path, "invalid font Bold")),
-        };
+        data.payload[offset + 16] =
+            super::sage_bool(desc.attribute("Bold").unwrap_or("false"), "Bold", path)?;
     }
     Ok(data.finish(Marshaled::default()))
 }

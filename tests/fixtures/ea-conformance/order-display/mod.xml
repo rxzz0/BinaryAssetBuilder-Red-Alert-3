@@ -1,0 +1,29 @@
+<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+  <ShaderOverride id="Formation" Priority="4294967295">
+    <Rule IfOriginalShaderIs="Objects.fx" ReplaceShaderName="Preview.fx" ReplaceTechniqueName="Default"/>
+    <!-- Poid preserves spaces. The optional selector has two, the replacement has one. -->
+    <Rule IfOriginalShaderIs="  " ReplaceShaderName=" " ReplaceTechniqueName="Éclair &amp; Shadow"/>
+    <Rule ReplaceShaderName="Alt.fx" ReplaceTechniqueName=""/>
+  </ShaderOverride>
+  <ShaderOverride id="Place">
+    <Rule ReplaceShaderName="Build.fx" ReplaceTechniqueName="Test"/>
+  </ShaderOverride>
+  <OrdersManagerSettings id="Orders" BuildPlacementShader="ShaderOverride:Place" FormationPreviewShader="ShaderOverride:Formation" LineFadeTime="125ms">
+    <ExecutingLine Texture="Texture:Arrow" Width="2"/>
+    <PendingLine Texture=""/>
+    <PatrolLine Texture="Loop" VOffsetRate="-.25"/>
+    <PatrolPendingLine Texture="Arrow"/>
+    <TargetMoveLine/>
+    <TargetAttackLine Texture="Target" TextureTileSize="12"/>
+    <PatrolNode Type="DECAL" AdditionalTexture="Texture:Glow" Texture="Texture:Ring"/>
+    <PatrolStart Texture="Ring"/>
+    <PendingNode AdditionalTexture="Glow"/>
+    <PendingStart Texture="" AdditionalTexture=""/>
+  </OrdersManagerSettings>
+  <GameObject id="Revive">
+    <Behaviors>
+      <ReconstituteStateSpecialAbility id="Restore" SpecialPowerTemplate="RestorePower" UpdateModuleId=" "/>
+    </Behaviors>
+    <Body><PropBody id="Hull"/></Body>
+  </GameObject>
+</AssetDeclaration>

@@ -1,0 +1,36 @@
+<AssetDeclaration xmlns="uri:ea.com:eala:asset" xmlns:xai="uri:ea.com:eala:asset:instance">
+  <GameObject id="DisplayBase">
+    <Draws><ScriptedModelDraw id="Display">
+      <ModelConditionState id="Main" ParseCondStateType="PARSE_DEFAULT">
+        <Model Name="Shell"/>
+        <Material ShaderName="ObjectsFrozen.fx" TechniqueIndex="2">
+          <Constants>
+            <Texture Name="DiffuseTexture"><Value>BaseSkin</Value></Texture>
+            <Bool Name="Enabled"><Value>true</Value></Bool>
+            <Float Name="Color"><Value>1</Value><Value>INF</Value><Value>-INF</Value><Value>NaN</Value></Float>
+          </Constants>
+        </Material>
+      </ModelConditionState>
+      <AnimationState ParseCondStateType="PARSE_DEFAULT" StateName="Ready"><Animation AnimationName="Wait"/></AnimationState>
+      <AnimationState ParseCondStateType="PARSE_TRANSITION" Name="ReadyToMove" StateName="Move" Flags="START_FRAME_LAST MAINTAIN_FRAME_ACROSS_STATES" ShareAnimation="true" SimilarRestart="true">
+        <Animation AnimationName="Start" AnimationMode="ONCE" AnimationBlendTime="100"/>
+        <Script>Go()</Script>
+        <FXEvent Frame="3" Effect="Smoke" Bone="Exhaust"/>
+        <LuaEvent Frame="1" Trigger="TRIGGER_ONSTATEENTER" Data="Start"/>
+        <LuaEvent Trigger="TRIGGER_ONSTATELEAVE" Data="End"/>
+      </AnimationState>
+    </ScriptedModelDraw></Draws>
+    <Body><PropBody id="Hull"/></Body>
+  </GameObject>
+  <GameObject id="DisplayChild" inheritFrom="DisplayBase">
+    <Draws><ScriptedModelDraw id="Display">
+      <ModelConditionState id="Main"><Material TechniqueIndex="3"><Constants><Int Name="Index"><Value>-2</Value></Int></Constants></Material></ModelConditionState>
+      <AnimationState ParseCondStateType="PARSE_TRANSITION" AnimNickName="Go" EnteringStateFX="MoveFX"><Animation AnimationName="Run"/></AnimationState>
+    </ScriptedModelDraw></Draws>
+  </GameObject>
+  <GameObject id="DisplayVariant" inheritFrom="DisplayChild">
+    <Draws><ScriptedModelDraw id="Display">
+      <ModelConditionState id="Main"><Material xai:joinAction="Overwrite" ShaderName="Alternate.fx"/></ModelConditionState>
+    </ScriptedModelDraw></Draws>
+  </GameObject>
+</AssetDeclaration>

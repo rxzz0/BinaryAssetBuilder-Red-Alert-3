@@ -2,8 +2,8 @@ use super::binary::BinaryData;
 use super::fx_list::{boolean, validate_leaf};
 use super::game_object::write_model_conditions;
 use super::{
-    Marshaled, asset_reference, color4, finite_number, percentage, sage_time, significant_children,
-    text_value, validate_attributes, write_import,
+    Marshaled, color4, finite_number, percentage, reference_value, sage_time, significant_children,
+    validate_attributes, write_import,
 };
 use crate::compile::{SAGE_NS, invalid};
 use roxmltree::Node;
@@ -149,7 +149,7 @@ pub(super) fn compile(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> 
     weak_list(&targets, 0x54, "GameObject", &mut data, &mut result)?;
     let first = data.list(0x5c, modifiers.len(), 4)?;
     for (index, modifier) in modifiers.into_iter().enumerate() {
-        let value = text_value(modifier, path)?;
+        let value = reference_value(modifier, path)?;
         write_import(
             value,
             "AttributeModifier",
@@ -182,11 +182,9 @@ fn weak_list(
 ) -> io::Result<()> {
     let first = data.list(offset, nodes.len(), 4)?;
     for (index, &node) in nodes.iter().enumerate() {
-        let value = text_value(node, data.path)?;
-        let value = value.split_once('\\').map_or(value, |(name, _)| name);
-        let reference = asset_reference(value, kind, data.path)?;
-        data.word(first + index * 4, reference.instance_id);
-        result.reference_types.push(reference.type_id);
+        let value = reference_value(node, data.path)?;
+        let id = super::weak_reference_id(value, kind, data.path, &mut result.reference_types)?;
+        data.word(first + index * 4, id);
     }
     Ok(())
 }
@@ -265,11 +263,7 @@ pub(super) fn radius_decal(
             if !color.has_tag_name((SAGE_NS, "Color")) || children.next().is_some() {
                 return Err(invalid(path, "unexpected RadiusDecalComponent child"));
             }
-            let mut rgba = color4(color, path)?;
-            if color.attribute("A").is_none() {
-                rgba |= 0xff00_0000;
-            }
-            data.word(start + 0x3c, rgba);
+            data.word(start + 0x3c, color4(color, path)?);
         }
     }
     Ok(())

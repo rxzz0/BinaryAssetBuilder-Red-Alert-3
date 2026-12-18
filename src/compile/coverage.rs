@@ -353,7 +353,9 @@ pub fn sdk_coverage(schema_root: &Path, mut out: impl Write) -> io::Result<()> {
     }
     writeln!(out, "category\tname\tschema_type\tcoverage")?;
     for (name, kind) in schema.assets.iter().cloned().collect::<BTreeSet<_>>() {
-        let coverage = if static_assets::has_encoder(&name) {
+        let coverage = if name == "StringHashTable" {
+            "generated-stream"
+        } else if static_assets::has_encoder(&name) {
             "encoder-present"
         } else {
             "missing"

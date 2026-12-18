@@ -94,6 +94,22 @@ pub(in crate::compile::static_assets) fn compile(
             | "ObjectResourceInfo"
             | "ArmorSet"
             | "LocomotorSet"
+            | "Buildable"
+            | "ThingClass"
+            | "BuildFadeInOnCreateList"
+            | "BuildVariations"
+            | "DisplayColor"
+            | "Flammability"
+            | "ReplaceModule"
+            | "InheritableModule"
+            | "AutoResolveArmor"
+            | "AutoResolveWeapon"
+            | "FormationPreviewDecal"
+            | "FormationPreviewItemDecal"
+            | "LiveCameraOffset"
+            | "UpgradeCameo"
+            | "AutoResolveInfo"
+            | "DisplayUpgrade"
             | "EquivalentTo"
             | "SkirmishAIInformation"
             | "VisionInfo"
@@ -352,6 +368,7 @@ pub(in crate::compile::static_assets) fn compile(
                     "HelicopterSlowDeath" => &[0xa0],
                     "DominateEnemySpecialPower" => &[super::dominate_enemy::FILTER_POINTER as u32],
                     "BeamSpecialAbilityUpdate" => &[0xf8, 0x108],
+                    "ToggleStatusSpecialAbilityUpdate" => &[0xf4],
                     "RadarFreezeSpecialPower" | "RadarSpySpecialPower" => &[0x1c8],
                     "CombineSpecialPower" => &[0x1c4],
                     "InvisibilitySpecialPower" => &[0x1d0],
@@ -462,6 +479,13 @@ pub(in crate::compile::static_assets) fn compile(
         };
         let body_start = data.allocate(0x1dc, body_size)?;
         data.payload[body_start..body_start + BODY_SIZE].copy_from_slice(&body_bytes);
+        let armor = active_body::write_attributes(
+            module,
+            body_start,
+            &mut data,
+            &mut references,
+            &mut reference_types,
+        )?;
         if let Some(target) = active_body::damage_ranges(
             module,
             body_start,
@@ -480,18 +504,12 @@ pub(in crate::compile::static_assets) fn compile(
             }
         }
         if shield {
+            early_module_fields.push((body_start as u32, &[0x60]));
             let fields = table
                 .variant_fields("Body")
                 .ok_or_else(|| invalid(path, "GameObject layout is missing Body variant"))?;
             let inherited = std::mem::replace(fields, Table::record(Vec::new()));
-            *fields = active_body::shield(
-                module,
-                body_start,
-                inherited,
-                &mut data,
-                &mut references,
-                &mut reference_types,
-            )?;
+            *fields = active_body::shield(module, body_start, inherited, &mut data, armor)?;
         }
     }
     if let Some((kind, bases)) = variant
@@ -512,6 +530,13 @@ pub(in crate::compile::static_assets) fn compile(
     if let Some(target) = children::encode_geometry(node, &mut data)? {
         child_targets.push(("Geometry", target));
     }
+    children::after_geometry(
+        node,
+        &mut data,
+        &mut references,
+        &mut reference_types,
+        &mut child_targets,
+    )?;
     for node in [voice, sound, eva].into_iter().flatten() {
         let target = client_behaviors::encode_object_audio(
             node,
@@ -520,6 +545,9 @@ pub(in crate::compile::static_assets) fn compile(
             &mut reference_types,
         )?;
         child_targets.push((node.tag_name().name(), target));
+    }
+    if let Some(target) = children::cameos(node, &mut data)? {
+        child_targets.push(("UpgradeCameo", target));
     }
     if let Some(node) = shadow {
         let table = super::shadow::encode(
@@ -531,6 +559,11 @@ pub(in crate::compile::static_assets) fn compile(
         )?;
         child_targets.push(("ShadowInfo", Target::Table(table)));
     }
+    if let Some(target) =
+        children::auto_info(node, &mut data, &mut references, &mut reference_types)?
+    {
+        child_targets.push(("AutoResolveInfo", target));
+    }
     if let Some(target) = children::encode_vision(node, &mut data)? {
         child_targets.push(("VisionInfo", target));
     }
@@ -541,6 +574,9 @@ pub(in crate::compile::static_assets) fn compile(
     }
     if let Some(target) = children::encode_buildability(node, &mut data, &mut reference_types)? {
         child_targets.push(("ProjectedBuildabilityInfo", target));
+    }
+    if let Some(target) = children::display_upgrades(node, &mut data, &mut reference_types)? {
+        child_targets.push(("DisplayUpgrade", target));
     }
     if let Some(target) = behavior_tokens
         && !table.replace_target("Behaviors", target)

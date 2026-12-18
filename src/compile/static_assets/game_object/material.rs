@@ -4,7 +4,7 @@ use super::super::{
     AssetReference, asset_reference, finite_number, significant_children, validate_attributes,
 };
 use super::draws::fields;
-use crate::compile::{SAGE_NS, invalid, required};
+use crate::compile::{SAGE_NS, invalid};
 use roxmltree::Node;
 use std::io;
 
@@ -72,7 +72,10 @@ fn encode_material(
         &["ShaderName", "TechniqueName", "TechniqueIndex"],
         path,
     )?;
-    data.string(start, required(node, "ShaderName", path)?)?;
+    data.string(
+        start,
+        super::super::string_attribute(node, "ShaderName", path)?,
+    )?;
     data.string(start + 8, node.attribute("TechniqueName").unwrap_or(""))?;
     data.payload[start + 0x18] = node
         .attribute("TechniqueIndex")
@@ -193,10 +196,12 @@ fn constant(
         let mut items = Vec::with_capacity(values.len());
         for (index, value) in values.iter().enumerate() {
             let offset = first + index * 4;
-            data.word(
-                offset,
-                finite_number(value, "shader Float", path)?.to_bits(),
-            );
+            // EA writes positive zero for the three non-finite xs:float literals.
+            let number = match value.trim() {
+                "INF" | "-INF" | "NaN" => 0.0,
+                _ => finite_number(value, "shader Float", path)?,
+            };
+            data.word(offset, number.to_bits());
             items.push((0, Target::Data(offset)));
         }
         float_names.push((start + 8) as u32);
@@ -225,7 +230,10 @@ fn constant(
         data.word(start + 12, word);
         Target::Data(start + 12)
     };
-    data.string(start + 4, required(node, "Name", path)?)?;
+    data.string(
+        start + 4,
+        super::super::string_attribute(node, "Name", path)?,
+    )?;
     let base = Table::record(vec![
         Entry::new(0x19b0_42a0, 0x23e6_50b8, Target::Data(start)),
         Entry::named("Name", 0x1a29_33aa, Target::Data(start + 4)),

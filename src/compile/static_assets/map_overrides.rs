@@ -3,7 +3,7 @@ use super::{
     Marshaled, ai_bank_account, fx_list, required_element, sage_time, significant_children,
     validate_attributes, write_import,
 };
-use crate::compile::{SAGE_NS, has_content, invalid, required};
+use crate::compile::{SAGE_NS, has_content, invalid};
 use roxmltree::Node;
 use std::io;
 use std::path::Path;
@@ -30,7 +30,7 @@ pub(super) fn radar_terrain_image(node: Node<'_, '_>, path: &Path) -> io::Result
     let mut result = Marshaled::default();
     data.word(4, border);
     write_import(
-        required(node, "Texture", path)?,
+        super::required_reference(node, "Texture", path)?,
         "Texture",
         8,
         &mut data,
@@ -70,7 +70,7 @@ pub(super) fn skirmish_opening_move(node: Node<'_, '_>, path: &Path) -> io::Resu
         relocations: Vec::new(),
         path,
     };
-    data.string(4, required(node, "Side", path)?)?;
+    data.string(4, super::string_attribute(node, "Side", path)?)?;
     let orders = significant_children(node).collect::<Vec<_>>();
     let start = data.list(12, orders.len(), 20)?;
     for (index, order) in orders.into_iter().enumerate() {

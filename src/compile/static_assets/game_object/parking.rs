@@ -2,8 +2,7 @@ use super::super::binary::BinaryData;
 use super::super::global_ui::{enum_value, kind_of_flags};
 use super::super::tokenized::{Entry, Table, Target};
 use super::super::{
-    asset_reference, finite_number, hash_name, sage_time, significant_children, text_value,
-    validate_attributes,
+    finite_number, hash_name, reference_value, sage_time, significant_children, validate_attributes,
 };
 use super::behaviors_basic::{base, inherited};
 use super::draws::{boolean, fields};
@@ -196,11 +195,13 @@ pub(in crate::compile::static_assets) fn encode_inline_filter(
     for (name, offset) in [("IncludeThing", 0x60), ("ExcludeThing", 0x68)] {
         let mut ids = Vec::new();
         while let Some(child) = children.next_if(|n| n.has_tag_name((SAGE_NS, name))) {
-            let text = text_value(child, path)?;
-            let value = text.split_once('\\').map_or(text, |(name, _)| name);
-            let id = asset_reference(value, "GameObject", path)?;
-            reference_types.push(id.type_id);
-            ids.push(id.instance_id);
+            let text = reference_value(child, path)?;
+            ids.push(super::super::weak_reference_id(
+                text,
+                "GameObject",
+                path,
+                reference_types,
+            )?);
         }
         let count = start + offset;
         let first = data.list(count, ids.len(), 4)?;

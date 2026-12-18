@@ -157,21 +157,9 @@ fn parse_asset(path: &Path, mut bytes: &[u8]) -> io::Result<CompiledAsset> {
             "precompiled name does not match its asset ID",
         ));
     }
-    let file_stem = path.file_stem().and_then(|stem| stem.to_str());
-    if !file_stem.is_some_and(|stem| stem.eq_ignore_ascii_case(&format!("{kind}.{instance}"))) {
-        return Err(invalid(path, "expected a Type.Name.asset file name"));
-    }
-    // The interchange format stores sidecars separately and has no tokenization flag.
-    let sort_order = match (kind, type_hash) {
-        ("W3DAnimation", 0x5545_5fe8) => 66,
-        ("AudioFile", 0x53c8_1e47) => 39,
-        _ => {
-            return Err(invalid(
-                path,
-                format!("unsupported precompiled asset type {kind}"),
-            ));
-        }
-    };
+    // AssetMerger copies opaque chunks and the supplied schema hash. The archive
+    // name, not the filename or XML encoder registry, identifies its type.
+    let tokenized = matches!(kind, "GameObject" | "ArmorTemplate" | "WeaponTemplate");
     let [Some(payload), Some(relocations), Some(imports)] =
         [payload, relocations, imports].map(|size| take(&mut bytes, size as usize))
     else {
@@ -198,8 +186,8 @@ fn parse_asset(path: &Path, mut bytes: &[u8]) -> io::Result<CompiledAsset> {
         references,
         weak_references: Vec::new(),
         custom_data: None,
-        tokenized: false,
-        sort_order,
+        tokenized,
+        sort_order: 0, // Merges use archive path order, never XML sort keys.
     })
 }
 
@@ -271,7 +259,10 @@ mod tests {
             asset.references[0].id.instance_id,
             fast_hash(b"test_hierarchy")
         );
-        assert!(parse_asset(Path::new("W3DAnimation.other.asset"), &bytes).is_err());
+        assert_eq!(
+            parse_asset(Path::new("renamed.asset"), &bytes).unwrap().id,
+            asset.id
+        );
         assert!(parse_asset(path, &bytes[..bytes.len() - 1]).is_err());
         bytes.push(0);
         assert!(parse_asset(path, &bytes).is_err());

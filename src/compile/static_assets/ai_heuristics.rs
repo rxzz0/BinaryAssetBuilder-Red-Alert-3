@@ -2,10 +2,10 @@ use super::ai_strategic::flags;
 use super::binary::BinaryData;
 use super::global_ui::{filter_reference_types, kind_of_flags, object_filter};
 use super::{
-    asset_reference, fast_hash, finite_number, percentage, required_element, sage_int, sage_time,
-    sage_uint, significant_children, validate_attributes,
+    fast_hash, finite_number, percentage, required_element, sage_int, sage_time, sage_uint,
+    significant_children, validate_attributes,
 };
-use crate::compile::{SAGE_NS, invalid, required};
+use crate::compile::{SAGE_NS, invalid};
 use roxmltree::Node;
 use std::io;
 use std::path::Path;
@@ -181,9 +181,7 @@ fn write_heuristic(
     let uint = |field, default| sage_uint(value(field, default), field, path);
     let flag = |field, default| match node.attribute(field).map(str::trim) {
         None => Ok(u32::from(default)),
-        Some("true" | "1") => Ok(1),
-        Some("false" | "0") => Ok(0),
-        _ => Err(invalid(path, format!("invalid {name} {field}"))),
+        Some(v) => super::sage_bool(v, field, path).map(u32::from),
     };
     match name {
         "ConstantHeuristic" => binary.word(offset + 4, float("Weight", "1.0")?),
@@ -205,17 +203,13 @@ fn write_heuristic(
             );
         }
         "PathToTargetHeuristic" => {
-            let object = asset_reference(
-                required(node, "ObjectTypeToUseForTest", path)?,
-                "GameObject",
-                path,
-            )?;
-            references.push(object.type_id);
+            let name = super::required_reference(node, "ObjectTypeToUseForTest", path)?;
+            let object = super::weak_reference_id(name, "GameObject", path, references)?;
             binary.word(
                 offset + 4,
                 enum_value(value("Surface", "Land"), &SURFACES, path)?,
             );
-            binary.word(offset + 8, object.instance_id);
+            binary.word(offset + 8, object);
             let condition = enum_value(
                 value("LocomotorConditionToUseForTest", "NORMAL"),
                 &LOCOMOTOR_CONDITIONS,
@@ -237,9 +231,7 @@ fn write_heuristic(
             references.extend(filter_reference_types(filter));
         }
         "EnemyNearbyHeuristic" => {
-            let min_value = value("MinEnemyValue", "0")
-                .parse::<u32>()
-                .map_err(|_| invalid(path, "invalid EnemyNearbyHeuristic MinEnemyValue"))?;
+            let min_value = super::sage_uint(value("MinEnemyValue", "0"), "MinEnemyValue", path)?;
             binary.word(offset + 4, float("Distance", "1000.0")?);
             binary.word(offset + 8, min_value);
             binary.word(offset + 16, flag("EnemyNearby", true)?);
@@ -299,9 +291,7 @@ fn write_heuristic(
             binary.word(offset + 40, flag("PassIfBuilding", true)?);
         }
         "EnergyHeuristic" => {
-            let excess = value("ExcessEnergy", "-1")
-                .parse::<i32>()
-                .map_err(|_| invalid(path, "invalid EnergyHeuristic ExcessEnergy"))?;
+            let excess = super::sage_int(value("ExcessEnergy", "-1"), "ExcessEnergy", path)?;
             binary.word(offset + 4, excess as u32);
             binary.word(
                 offset + 8,

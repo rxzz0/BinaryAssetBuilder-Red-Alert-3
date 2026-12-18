@@ -1,4 +1,6 @@
-use super::super::super::{finite_number, percentage, sage_angle, sage_time, sage_uint};
+use super::super::super::{
+    finite_number, percentage, sage_angle, sage_bool, sage_int, sage_time, sage_uint,
+};
 use super::{Schema, Shape, ShapeCache};
 use crate::compile::{SAGE_NS, invalid, warning};
 use roxmltree::Node;
@@ -7,7 +9,120 @@ use std::io;
 use std::ops::Range;
 use std::path::Path;
 
+// SageDurationUnsignedInt is an unrestricted string. EA reads the integer
+// prefix without scaling suffixes ("150ms" -> 150, "1.5s" -> 1).
+fn duration_uint(raw: &str) -> u32 {
+    let value = raw.trim_start();
+    let digits = value.strip_prefix(['+', '-']).unwrap_or(value);
+    let (digits, radix) = match digits
+        .strip_prefix("0x")
+        .or_else(|| digits.strip_prefix("0X"))
+    {
+        Some(hex) => (hex, 16),
+        None => (digits, 10),
+    };
+    let end = digits
+        .find(|ch: char| !ch.is_digit(radix))
+        .unwrap_or(digits.len());
+    if end == 0 {
+        return 0;
+    }
+    match u32::from_str_radix(&digits[..end], radix) {
+        Ok(n) if value.starts_with('-') => n.wrapping_neg(),
+        Ok(n) => n,
+        Err(_) => u32::MAX,
+    }
+}
+
 impl Schema {
+    pub(in crate::compile::static_assets) fn scalar_edits(
+        &self,
+        node: Node<'_, '_>,
+        path: &Path,
+        edits: &mut Vec<(Range<usize>, String)>,
+    ) -> io::Result<()> {
+        // Avoid building schema shapes for the usual decimal-only case.
+        let candidate = |s: &str| {
+            let v = s.trim();
+            matches!(v, "True" | "False" | "0.0")
+                || v.starts_with("0x")
+                || (v.len() >= 10
+                    && v.trim_start_matches(['-', '+'])
+                        .bytes()
+                        .all(|b| b.is_ascii_digit()))
+        };
+        // The name is only a fast prefilter. The resolved XSD type below
+        // decides whether to rewrite a value for the binary encoder.
+        let attr_candidate = |a: roxmltree::Attribute<'_, '_>| {
+            candidate(a.value()) || self.integer_attributes.contains(a.name())
+        };
+        if !node.descendants().any(|n| {
+            n.attributes().any(attr_candidate)
+                || (n.is_text() && candidate(n.text().unwrap_or_default()))
+        }) {
+            return Ok(());
+        }
+        let Some((_, kind)) = self
+            .assets
+            .iter()
+            .find(|(name, _)| name == node.tag_name().name())
+        else {
+            return Ok(());
+        };
+        let mut shapes = ShapeCache::new();
+        let mut pending = vec![(node, kind.as_str())];
+        let mut edit = |kind: &str, name: &str, raw: &str, range: Range<usize>| {
+            let value = match kind {
+                "SageInt" => sage_int(raw, name, path).map(|n| (n as i32).to_string()),
+                "SageUnsignedInt" => sage_uint(raw, name, path).map(|n| n.to_string()),
+                "SageUnsignedShort" => sage_uint(raw, name, path).map(|n| (n as u16).to_string()),
+                "SageDurationUnsignedInt" => Ok(duration_uint(raw).to_string()),
+                "SageBool" => sage_bool(raw, name, path).map(|n| (n != 0).to_string()),
+                _ => return,
+            };
+            if let Ok(value) = value
+                && value != raw
+            {
+                edits.push((range, value));
+            }
+        };
+        while let Some((current, ty)) = pending.pop() {
+            if !self.types.contains_key(ty) {
+                continue;
+            }
+            if let Some(text) = current
+                .first_child()
+                .filter(|n| n.is_text() && n.next_sibling().is_none())
+            {
+                edit(
+                    ty,
+                    current.tag_name().name(),
+                    text.text().unwrap_or_default(),
+                    text.range(),
+                );
+            }
+            let shape = self.cached_shape(&mut shapes, ty, path)?;
+            for attr in current
+                .attributes()
+                .filter(|a| a.namespace().is_none() && attr_candidate(*a))
+            {
+                if let Some(field) = shape.fields.iter().find(|f| f.name == attr.name()) {
+                    edit(&field.kind, attr.name(), attr.value(), attr.range_value());
+                }
+            }
+            for child in current.children().filter(Node::is_element) {
+                if let Some(field) = shape
+                    .children
+                    .iter()
+                    .find(|f| f.name == child.tag_name().name())
+                {
+                    pending.push((child, field.kind.as_str()));
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(in crate::compile) fn validate(
         &self,
         node: Node<'_, '_>,
@@ -72,15 +187,9 @@ impl Schema {
                 value.parse::<f64>().is_ok_and(f64::is_finite) && !value.contains(['e', 'E'])
             }
             "SageReal" => finite_number(value, kind, Path::new("")).is_ok(),
-            "SageInt" => {
-                value.parse::<i32>().is_ok()
-                    || value
-                        .strip_prefix("0x")
-                        .is_some_and(|hex| u32::from_str_radix(hex, 16).is_ok())
-            }
-            "SageUnsignedInt" | "SageDurationUnsignedInt" | "DurationUnsignedInt" => {
-                sage_uint(value, kind, Path::new("")).is_ok()
-            }
+            "SageInt" => sage_int(value, kind, Path::new("")).is_ok(),
+            "SageDurationUnsignedInt" | "DurationUnsignedInt" => true,
+            "SageUnsignedInt" => sage_uint(value, kind, Path::new("")).is_ok(),
             "Percentage" => percentage(value, kind, Path::new("")).is_ok(),
             "Angle" => sage_angle(value, kind, Path::new("")).is_ok(),
             "Time" => sage_time(value, kind, Path::new("")).is_ok(),
@@ -94,8 +203,12 @@ impl Schema {
                     && ordinal.bytes().all(|byte| byte.is_ascii_digit())
             }
             "WeakReference" => value.is_empty() || valid_instance_id(value),
-            "SageUnsignedShort" => sage_uint(value, kind, Path::new(""))
-                .is_ok_and(|value| u16::try_from(value).is_ok()),
+            "SageUnsignedShort" => match value.strip_prefix("0x") {
+                Some(hex) => {
+                    (1..=4).contains(&hex.len()) && hex.bytes().all(|b| b.is_ascii_hexdigit())
+                }
+                None => (1..=5).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_digit()),
+            },
             _ => {
                 let Some(entry) = self.types.get(kind) else {
                     return true;
@@ -159,7 +272,7 @@ impl<'a> Validation<'a> {
         let element = node.tag_name().name();
         if !self
             .schema
-            .valid_value(kind, node.text().unwrap_or_default(), 0)
+            .valid_value(kind, &super::super::super::scalar_text(node), 0)
         {
             let issue = format!("Invalid value for element '{element}'");
             return self.reject(required, &issue, node.range());
@@ -182,7 +295,19 @@ impl<'a> Validation<'a> {
                         field.name,
                         element
                     );
-                    self.reject(field.minimum > 0, &issue, attribute.range())?;
+                    // An optional resource list can be absent, but EA rejects a
+                    // malformed member instead of dropping the whole list.
+                    let unsigned_list = self
+                        .schema
+                        .types
+                        .get(&field.kind)
+                        .and_then(|kind| kind.list_item.as_deref())
+                        == Some("SageUnsignedInt");
+                    self.reject(
+                        field.minimum > 0 || unsigned_list,
+                        &issue,
+                        attribute.range(),
+                    )?;
                 }
             } else if field.minimum > 0 {
                 return Err(self.error(&format!(

@@ -1,0 +1,3 @@
+<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+  <GameObject id="Baseemptyremove"><Behaviors><FireWeaponWhenDead id="Tag"><DieMuxData/></FireWeaponWhenDead></Behaviors><Body><PropBody id="Body"/></Body></GameObject><GameObject id="Derivedemptyremove" inheritFrom="Baseemptyremove"><Behaviors><xi:include xmlns:xi="http://www.w3.org/2001/XInclude" href="remove.xml"/></Behaviors></GameObject>
+</AssetDeclaration>

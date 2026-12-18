@@ -179,7 +179,7 @@ pub(super) fn encode<'a>(
             "AttributeModifier" => {
                 modifiers = take_children(&mut children, name)
                     .into_iter()
-                    .map(|child| text_value(child, path))
+                    .map(|child| super::super::reference_value(child, path))
                     .collect::<io::Result<_>>()?;
                 // EA allocates derived lists first, then resolves references in XML order.
                 modifier_start = data.list(field, modifiers.len(), 4)?;

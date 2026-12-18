@@ -911,7 +911,7 @@ fn scripted_model(
         if !dynamics {
             let particles = if let Some((particles, offset)) = tread_particles.zip(particle_offset)
             {
-                let value = super::super::text_value(particles, data.path)?;
+                let value = super::super::reference_value(particles, data.path)?;
                 let ordinal = super::passive_area::reference(
                     value,
                     "TerrainParticleMapping",
@@ -1163,7 +1163,7 @@ fn model_state(
         if let Some(name) = model.attribute("Name").filter(|name| !name.is_empty()) {
             let id = asset_reference(name, "BaseRenderAssetType", data.path)?;
             references.push(id.into());
-            reference_types.push(id.type_id);
+            reference_types.push(crate::hash::fast_hash(b"BaseRenderAssetType"));
             data.word(offset, references.len() as u32);
         }
         data.payload[offset + 4] = boolean(model, "ExtraMesh", false, data.path)?;

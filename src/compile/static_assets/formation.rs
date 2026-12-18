@@ -2,7 +2,7 @@ use super::binary::BinaryData;
 use super::fx_list::validate_leaf;
 use super::game_object::encode_inline_object_filter;
 use super::{
-    Marshaled, asset_reference, finite_number, sage_uint, significant_children, text_value,
+    Marshaled, asset_reference, finite_number, reference_value, sage_uint, significant_children,
     validate_attributes, write_import,
 };
 use crate::compile::{SAGE_NS, invalid, required};
@@ -88,9 +88,13 @@ pub(super) fn unit(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> {
                 "unexpected FormationAssistantUnitDefinition child",
             ));
         }
-        let id = asset_reference(text_value(preview, path)?, "GameObject", path)?;
-        data.optional_word(20, id.instance_id)?;
-        result.reference_types.push(fast_hash(b"GameObject"));
+        let id = super::weak_reference_id(
+            reference_value(preview, path)?,
+            "GameObject",
+            path,
+            &mut result.reference_types,
+        )?;
+        data.optional_word(20, id)?;
     }
     data.relocations.sort_unstable();
     Ok(data.finish(result))
@@ -108,7 +112,7 @@ pub(super) fn template(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled>
             let definition_start = data.list(cell_start + j * 8, definitions.len(), 4)?;
             for (k, definition) in definitions.into_iter().enumerate() {
                 write_import(
-                    text_value(definition, path)?,
+                    reference_value(definition, path)?,
                     "FormationAssistantUnitDefinition",
                     definition_start + k * 4,
                     &mut data,

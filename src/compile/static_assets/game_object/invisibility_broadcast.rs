@@ -7,7 +7,7 @@ use super::behaviors_basic::module_base;
 use super::draws::{boolean, fields};
 use super::parking::encode_filter;
 use super::secondary_damage::encode_status;
-use crate::compile::{SAGE_NS, invalid, required};
+use crate::compile::{SAGE_NS, invalid};
 use roxmltree::Node;
 use std::io;
 
@@ -54,7 +54,7 @@ pub(super) fn encode_self(
     let start = data.allocate(pointer, 0x8c)?;
     let mut entries = vec![module_base(node, KIND, start, data, true)?];
     let template = super::passive_area::reference(
-        required(node, "InvisibilityTemplate", path)?,
+        super::super::required_reference(node, "InvisibilityTemplate", path)?,
         "InvisibilityTemplate",
         path,
         references,
@@ -77,7 +77,10 @@ pub(super) fn encode_self(
     for &(name, relative) in VOICES {
         let target = if let Some(value) = node.attribute(name) {
             let offset = data.allocate(start + relative, 4)?;
-            data.word(offset, super::super::fast_hash(value.as_bytes()));
+            data.word(
+                offset,
+                super::super::string_hash_value(value, name, data.path)?,
+            );
             Target::Data(offset)
         } else {
             Target::Null
@@ -125,7 +128,7 @@ pub(super) fn encode(
     let start = data.allocate(pointer, 0x2c)?;
     let mut entries = vec![module_base(node, KIND, start, data, true)?];
     let template = super::passive_area::reference(
-        required(node, "InvisibilityTemplate", path)?,
+        super::super::required_reference(node, "InvisibilityTemplate", path)?,
         "InvisibilityTemplate",
         path,
         references,

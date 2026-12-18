@@ -233,6 +233,45 @@ fn sdk_static_finds_qualified_meshes_inside_art_models() {
 }
 
 #[test]
+fn sdk_static_preserves_empty_w3d_render_reference_slots() {
+    use binary_asset_builder::hash::fast_hash;
+
+    let root = scratch_root();
+    let input = root.join("Mods/Probe/Data/Mod.xml");
+    let output = root.join("builtmods");
+    fs::create_dir_all(input.parent().unwrap()).unwrap();
+    fs::write(
+        &input,
+        r#"<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+  <W3DContainer id="Probe">
+    <SubObject BoneIndex="0"><RenderObject><Mesh/></RenderObject></SubObject>
+    <SubObject BoneIndex="1"><RenderObject><CollisionBox>  </CollisionBox></RenderObject></SubObject>
+    <SubObject BoneIndex="2"><RenderObject><Mesh>MODEL.<!-- note -->PART</Mesh></RenderObject></SubObject>
+  </W3DContainer>
+</AssetDeclaration>"#,
+    )
+    .unwrap();
+
+    compile_sdk_static(&input, &root, &output).unwrap();
+    let directory = output.join("mods/probe/data");
+    let bytes = fs::read(directory.join("mod.manifest")).unwrap();
+    let manifest = Manifest::parse(&bytes).unwrap();
+    assert_eq!(
+        manifest.assets[0].references.iter().collect::<Vec<_>>(),
+        [AssetId {
+            type_id: fast_hash(b"W3DMesh"),
+            instance_id: fast_hash(b"model.part"),
+        }]
+    );
+    let bin = fs::read(directory.join("mod.bin")).unwrap();
+    let word =
+        |offset: usize| u32::from_le_bytes(bin[offset + 4..offset + 8].try_into().unwrap());
+    assert_eq!(word(8), 3);
+    assert_eq!([word(28), word(44), word(60)], [0, 0, 1]);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn apt_ui_preserves_dds_with_optional_resize_setting() {
     use binary_asset_builder::compile::compile_apt_ui;
 
@@ -2640,6 +2679,318 @@ fn sdk_global_stable_sorts_assets_with_sdk_schema() {
 }
 
 #[test]
+fn aptui_batch_writes_an_empty_linked_stream() {
+    let root = scratch_root();
+    let aptui = root.join("Mods/Example/Data/AptUI");
+    let output = root.join("built");
+    fs::create_dir_all(&aptui).unwrap();
+    fs::write(
+        aptui.join("Probe.xml"),
+        r#"<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+  <Includes><Include type="all" source="DATA:Example/Data/AptUI/Probe/Probe.xml"/></Includes>
+</AssetDeclaration>"#,
+    )
+    .unwrap();
+
+    binary_asset_builder::compile::compile_apt_ui_directory(&aptui, &root, &output).unwrap();
+
+    let mut expected = [0; 48];
+    expected[..12].copy_from_slice(&[0, 1, 6, 0, 0, 0, 0, 0, 0x64, 0xe7, 0xee, 0x54]);
+    assert_eq!(fs::read(output.join("probe.manifest")).unwrap(), expected);
+    for extension in ["bin", "imp", "relo"] {
+        assert_eq!(
+            fs::read(output.join(format!("probe.{extension}"))).unwrap(),
+            [0; 4]
+        );
+    }
+    assert_eq!(fs::read(output.join("probe.version")).unwrap(), b" \r\n");
+
+    fs::remove_file(aptui.join("Probe.xml")).unwrap();
+    binary_asset_builder::compile::compile_apt_ui_directory(&aptui, &root, &output).unwrap();
+    assert_eq!(fs::read_dir(&output).unwrap().count(), 0);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn sdk_static_preserves_typed_audio_references_across_asset_types() {
+    use binary_asset_builder::hash::fast_hash;
+
+    let root = scratch_root();
+    let data = root.join("Mods/Example/Data");
+    let built = root.join("BuiltMods");
+    fs::create_dir_all(&data).unwrap();
+    let input = data.join("Mod.xml");
+    fs::write(
+        &input,
+        r#"<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+  <UpgradeTemplate id="UpgradeProbe" ResearchSound="AudioEvent:MissingResearch"
+    UnitSpecificSound="Multisound:MissingSpecific"/>
+  <GameObject id="StructureProbe">
+    <Behaviors>
+      <StructureUnpackUpdate id="ModuleTag_Unpack" UnpackCompleteSound="AudioEvent:MissingUnpack"/>
+      <GarrisonContain id="ModuleTag_Contain" EnterSound="AudioEvent:MissingEnter"
+        ExitSound="Multisound:MissingExit"/>
+    </Behaviors>
+    <Body><ImmortalBody id="ModuleTag_Body" MaxHealth="1"/></Body>
+  </GameObject>
+</AssetDeclaration>"#,
+    )
+    .unwrap();
+
+    let result = std::process::Command::new(env!("CARGO_BIN_EXE_BinaryAssetBuilderRA3"))
+        .arg("compile-static-sdk")
+        .arg(&input)
+        .arg("--sdk-root")
+        .arg(&root)
+        .arg("--output")
+        .arg(&built)
+        .env_remove("BAB_NO_WARNINGS")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8(result.stderr).unwrap();
+    assert!(result.status.success(), "{stderr}");
+    assert!(stderr.contains("Unknown asset 'AudioEvent:MissingResearch'"));
+    assert!(stderr.contains("Unknown asset 'Multisound:MissingSpecific'"));
+    assert!(stderr.contains("Unknown asset 'AudioEvent:MissingUnpack'"));
+    assert!(stderr.contains("Unknown asset 'AudioEvent:MissingEnter'"));
+    assert!(stderr.contains("Unknown asset 'Multisound:MissingExit'"));
+
+    let bytes = fs::read(built.join("mods/example/data/mod.manifest")).unwrap();
+    let manifest = Manifest::parse(&bytes).unwrap();
+    assert_eq!(
+        manifest
+            .assets
+            .iter()
+            .find(|asset| asset.name == b"UpgradeTemplate:UpgradeProbe")
+            .unwrap()
+            .references
+            .iter()
+            .collect::<Vec<_>>(),
+        [
+            AssetId {
+                type_id: fast_hash(b"AudioEvent"),
+                instance_id: fast_hash(b"missingresearch"),
+            },
+            AssetId {
+                type_id: fast_hash(b"Multisound"),
+                instance_id: fast_hash(b"missingspecific"),
+            },
+        ]
+    );
+    let structure = manifest
+        .assets
+        .iter()
+        .find(|asset| asset.name == b"GameObject:StructureProbe")
+        .unwrap();
+    assert_eq!(
+        structure.references.iter().collect::<Vec<_>>(),
+        [
+            AssetId {
+                type_id: fast_hash(b"AudioEvent"),
+                instance_id: fast_hash(b"missingunpack"),
+            },
+            AssetId {
+                type_id: fast_hash(b"AudioEvent"),
+                instance_id: fast_hash(b"missingenter"),
+            },
+            AssetId {
+                type_id: fast_hash(b"Multisound"),
+                instance_id: fast_hash(b"missingexit"),
+            },
+        ]
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn sdk_static_audio_references_follow_the_active_schema() {
+    use binary_asset_builder::hash::fast_hash;
+
+    let root = scratch_root();
+    let data = root.join("Mods/Example/Data");
+    let schemas = root.join("Schemas/xsd");
+    let built = root.join("BuiltMods");
+    fs::create_dir_all(&data).unwrap();
+    fs::create_dir_all(&schemas).unwrap();
+    let input = data.join("Mod.xml");
+    let schema = schemas.join("CnC3Types.xsd");
+    let audio_schema = r#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:complexType name="CustomAudio">
+        <xs:complexContent><xs:extension base="BaseAudioEventInfo"/></xs:complexContent>
+      </xs:complexType>
+    </xs:schema>"#;
+    fs::write(&schema, audio_schema).unwrap();
+    fs::write(
+        &input,
+        r#"<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+          <UnitIntro id="Custom" Audio="CustomAudio:Missing" Video="MissingVideo"/>
+          <UnitIntro id="Silent" Video="MissingVideo" Audio=""/>
+          <UpgradeTemplate id="Upgrade" ResearchSound="AudioEvent:" UnitSpecificSound=":Missing"/>
+        </AssetDeclaration>"#,
+    )
+    .unwrap();
+
+    compile_sdk_static(&input, &root, &built).unwrap();
+    let manifest = fs::read(built.join("mods/example/data/mod.manifest")).unwrap();
+    let manifest = Manifest::parse(&manifest).unwrap();
+    let references = |name: &[u8]| {
+        manifest
+            .assets
+            .iter()
+            .find(|asset| asset.name == name)
+            .unwrap()
+            .references
+            .iter()
+            .collect::<Vec<_>>()
+    };
+    let missing = fast_hash(b"missing");
+    assert_eq!(
+        references(b"UnitIntro:Custom"),
+        [AssetId {
+            type_id: fast_hash(b"CustomAudio"),
+            instance_id: missing,
+        }]
+    );
+    assert!(references(b"UnitIntro:Silent").is_empty());
+    assert_eq!(
+        references(b"UpgradeTemplate:Upgrade"),
+        [
+            AssetId {
+                type_id: fast_hash(b"AudioEvent"),
+                instance_id: 0,
+            },
+            AssetId {
+                type_id: fast_hash(b"BaseAudioEventInfo"),
+                instance_id: missing,
+            },
+        ]
+    );
+    fs::write(&schema, audio_schema.replace("BaseAudioEventInfo", "BaseAssetType")).unwrap();
+    let error = compile_sdk_static(&input, &root, &built).unwrap_err();
+    assert!(error.to_string().contains("invalid BaseAudioEventInfo reference"));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn environment_keeps_empty_cloud_references_null() {
+    use binary_asset_builder::hash::fast_hash;
+
+    let root = scratch_root();
+    let input = root.join("Environment.xml");
+    for (attributes, effect) in [
+        ("", 0),
+        (
+            r#" LightningFX="" CloudTexture="" DarkCloudTexture="" AlphaTexture="" DissipateTexture="""#,
+            0,
+        ),
+        (r#" LightningFX="ProbeFX""#, fast_hash(b"probefx")),
+    ] {
+        fs::write(
+            &input,
+            format!(
+                r#"<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+  <Environment id="Probe"><CloudEffect{attributes}/></Environment>
+</AssetDeclaration>"#
+            ),
+        )
+        .unwrap();
+
+        let compiled = compile_static(&input, &root, &root).unwrap();
+        let mut expected = [0; 156];
+        expected[64..68].copy_from_slice(&effect.to_le_bytes());
+        assert_eq!(&compiled.files.bin[4..], &expected);
+        assert_eq!(compiled.files.imp.len(), 4);
+        let manifest = Manifest::parse(&compiled.manifest).unwrap();
+        assert_eq!(manifest.assets[0].references.iter().len(), 0);
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn static_keeps_blank_filename_and_subsound_slots() {
+    let root = scratch_root();
+    let source = root.join("Probe.xml");
+    fs::write(
+        &source,
+        r#"<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+            <MusicTrack id="BlankTrack"><Filename> <!-- blank --> </Filename></MusicTrack>
+            <Multisound id="BlankMulti"><Subsound Weight="42"/></Multisound>
+        </AssetDeclaration>"#,
+    )
+    .unwrap();
+    let stream = compile_static(&source, &root, &root).unwrap();
+    let manifest = Manifest::parse(&stream.manifest).unwrap();
+    assert_eq!(manifest.assets.len(), 2);
+    let mut offset = 4;
+    for asset in manifest.assets {
+        assert_eq!(asset.references.iter().len(), 0);
+        assert_eq!(asset.chunk_sizes.imports, 0);
+        let size = asset.chunk_sizes.instance as usize;
+        let payload = &stream.files.bin[offset..offset + size];
+        match asset.name {
+            b"MusicTrack:BlankTrack" => {
+                assert_eq!(payload.len(), 136);
+                assert_eq!(&payload[128..136], &[132, 0, 0, 0, 0, 0, 0, 0]);
+            }
+            b"Multisound:BlankMulti" => {
+                assert_eq!(payload.len(), 44);
+                assert_eq!(&payload[16..24], &[0, 0, 0, 0, 42, 0, 0, 0]);
+            }
+            name => panic!("unexpected asset {name:?}"),
+        }
+        offset += size;
+    }
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn sdk_global_preserves_empty_audio_entries_and_joins_reference_text() {
+    let root = scratch_root();
+    let data = root.join("Mods/Example/Data/AdditionalMaps");
+    let built = root.join("builtmods");
+    fs::create_dir_all(&data).unwrap();
+    fs::write(
+        data.join("MapMetaData_Audio.xml"),
+        r#"<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+            <AudioEvent id="Probe">
+                <Attack Weight="123"/>
+                <Sound>Asset<!-- fragment --><![CDATA[Name]]></Sound>
+                <Sound Weight="42"> </Sound>
+                <Decay>SecondAsset</Decay>
+            </AudioEvent>
+        </AssetDeclaration>"#,
+    )
+    .unwrap();
+    compile_sdk_global(&data, &root, &built).unwrap();
+
+    let output = built.join("mods/example/data/additionalmaps");
+    let manifest = fs::read(output.join("mapmetadata_audio.manifest")).unwrap();
+    let manifest = Manifest::parse(&manifest).unwrap();
+    let [asset] = manifest.assets.as_slice() else {
+        panic!("expected one audio event");
+    };
+    let referenced_instances: Vec<_> = asset.references.iter().map(|id| id.instance_id).collect();
+    assert_eq!(referenced_instances, [0x35e8_aae5, 0x3ace_9c7c]);
+
+    let binary = fs::read(output.join("mapmetadata_audio.bin")).unwrap();
+    let word = |offset: usize| {
+        u32::from_le_bytes(binary[offset + 4..offset + 8].try_into().unwrap())
+    };
+    assert_eq!([word(0x80), word(0x88), word(0x90)], [1, 2, 1]);
+    assert_eq!(
+        [word(0x98), word(0xa4), word(0xb0), word(0xbc)],
+        [0, 1, 0, 2]
+    );
+    assert_eq!([word(0x9c), word(0xb4)], [123, 42]);
+    let imports = fs::read(output.join("mapmetadata_audio.imp")).unwrap();
+    assert_eq!(
+        &imports[4..],
+        &[0xa4, 0, 0, 0, 0xbc, 0, 0, 0, 255, 255, 255, 255]
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn sdk_global_compiles_multiplayer_colors_with_the_sdk_layout() {
     let root = scratch_root();
     let data = root.join("Mods/Example/Data/AdditionalMaps");
@@ -4077,6 +4428,33 @@ fn copy_bundled_sdk_schema(repo: &Path, root: &Path) {
 }
 
 #[test]
+fn sdk_resource_list_rejects_fractional_members_without_losing_valid_output() {
+    let root = scratch_root();
+    let data = root.join("Mods/Resources/Data");
+    let built = root.join("builtmods");
+    fs::create_dir_all(&data).unwrap();
+    copy_bundled_sdk_schema(Path::new(env!("CARGO_MANIFEST_DIR")), &root);
+    let input = data.join("mod.xml");
+    let xml = r#"<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+        <PlayerTemplate id="Player" ResourceModifierValueList="0x10 0.0 4294967296">
+            <PreferredColor/><PreferredCampaignRadarColor/>
+        </PlayerTemplate>
+    </AssetDeclaration>"#;
+    fs::write(&input, xml).unwrap();
+    compile_sdk_static(&input, &root, &built).unwrap();
+    let output = built.join("mods/resources/data/mod.bin");
+    let original = fs::read(&output).unwrap();
+    fs::write(&input, xml.replace("0.0", "12.5")).unwrap();
+    let error = compile_sdk_static(&input, &root, &built).unwrap_err();
+    assert!(
+        error.to_string().contains("ResourceModifierValueList"),
+        "{error}"
+    );
+    assert_eq!(fs::read(output).unwrap(), original);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn sdk_static_image_rotation_matches_ea() {
     let root = scratch_root();
     let data = root.join("Mods/ImageRotation/Data");
@@ -4772,8 +5150,8 @@ fn map_inheritance_removes_choice_modules_by_id_even_with_an_unknown_tag() {
             format!(
                 r#"<AssetDeclaration xmlns="uri:ea.com:eala:asset" xmlns:xai="uri:ea.com:eala:asset:instance">
                 <GameObject id="Parent">
-                    <Body><ActiveBody id="Body" MaxHealth="100"/></Body>
                     <Behaviors><StealthDetectorUpdate id="Detector" DetectionRange="25"/></Behaviors>
+                    <Body><PropBody id="Hull"/></Body>
                 </GameObject>
                 <GameObject id="Derived" inheritFrom="Parent">
                     <Behaviors>{module}</Behaviors>
@@ -4787,14 +5165,24 @@ fn map_inheritance_removes_choice_modules_by_id_even_with_an_unknown_tag() {
     let known =
         compile(r#"<StealthDetectorUpdate id="Detector" xai:joinAction="Remove"/>"#).unwrap();
     let unknown = compile(r#"<UnknownBehavior id="Detector" xai:joinAction="Remove"/>"#).unwrap();
-    let absent = compile(r#"<UnknownBehavior id="Absent" xai:joinAction="Remove"/>"#).unwrap();
+    let annotated = compile(
+        r#"<StealthDetectorUpdate xmlns:g="urn:ghost" g:extra="true" id="Detector" xai:joinAction="Remove"/>"#,
+    )
+    .unwrap();
     let unchanged = compile("").unwrap();
     assert_eq!(unknown.manifest, known.manifest);
     assert_eq!(unknown.files.bin, known.files.bin);
     assert_eq!(unknown.files.relo, known.files.relo);
     assert_eq!(unknown.files.imp, known.files.imp);
-    assert_eq!(absent.manifest, unchanged.manifest);
-    assert_eq!(absent.files.bin, unchanged.files.bin);
+    assert_eq!(annotated.manifest, known.manifest);
+    assert_eq!(annotated.files.bin, known.files.bin);
+    for removal in [
+        r#"<UnknownBehavior id="Absent" xai:joinAction="Remove"/>"#,
+        r#"<StealthDetectorUpdate id="Detector" xai:joinAction="Remove"/><StealthDetectorUpdate id="Detector" xai:joinAction="Remove"/>"#,
+    ] {
+        let error = compile(removal).err().unwrap();
+        assert!(error.to_string().contains("remove non-existent node"));
+    }
     assert_ne!(unknown.files.bin, unchanged.files.bin);
     let error = compile(r#"<UnknownBehavior id="Detector"/>"#)
         .err()

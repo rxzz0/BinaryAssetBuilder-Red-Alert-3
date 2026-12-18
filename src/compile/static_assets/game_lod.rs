@@ -62,7 +62,7 @@ pub(super) fn hardware(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled>
                 sage_uint(required(device, name, path)?, name, path)?,
             );
         }
-        data.string(offset + 8, required(device, "Name", path)?)?;
+        data.string(offset + 8, super::string_attribute(device, "Name", path)?)?;
         data.word(offset + 16, level(required(device, "Level", path)?, path)?);
         if let Some(mac) = device.attribute("MacLevel") {
             data.optional_word(offset + 20, level(mac, path)?)?;

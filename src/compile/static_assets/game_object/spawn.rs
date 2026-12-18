@@ -1,8 +1,6 @@
 use super::super::binary::BinaryData;
 use super::super::tokenized::{Entry, Table, Target};
-use super::super::{
-    asset_reference, hash_name, sage_time, significant_children, validate_attributes,
-};
+use super::super::{hash_name, sage_time, significant_children, validate_attributes};
 use super::behaviors_basic::{base, encode_die_mux, inherited};
 use super::draws::{boolean, fields};
 use crate::compile::{SAGE_NS, invalid, required};
@@ -168,12 +166,7 @@ pub(in crate::compile::static_assets) fn weak_reference(
         .filter(Node::is_text)
         .filter_map(|child| child.text())
         .collect();
-    let value = value
-        .split_once('\\')
-        .map_or(value.as_str(), |(name, _)| name);
-    let id = asset_reference(value, kind, data.path)?;
-    reference_types.push(id.type_id);
-    Ok(id.instance_id)
+    super::super::weak_reference_id(&value, kind, data.path, reference_types)
 }
 
 pub(in crate::compile::static_assets) fn id_list(

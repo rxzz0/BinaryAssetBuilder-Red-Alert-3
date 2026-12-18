@@ -1,0 +1,98 @@
+<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+<GameObject id="Weapons">
+  <Behaviors><WeaponSetUpdate id="Gun">
+    <WeaponSlotHardpoint ID="7" AllowInterleavedFiring="true">
+      <Weapon Ordering="SECONDARY_WEAPON" Upgrade="UpgradeTemplate:Power" Template="WeaponTemplate:Second"/>
+      <Weapon Ordering="PRIMARY_WEAPON" Template="First"/>
+      <Weapon Ordering="SECONDARY_WEAPON" Template="Alternate"/>
+    </WeaponSlotHardpoint>
+    <WeaponSlotTurret ID="1"><Weapon Template="ProbeWeapon"/><TurretSettings ControlledWeaponSlots="PRIMARY_WEAPON SECONDARY_WEAPON"><TurretAITargetChooserData IdleScanDelay="2s"/></TurretSettings></WeaponSlotTurret>
+    <WeaponSlotHierarchicalTurret ID="2" ParentID="1"><Weapon Template="ParentGun"/><TurretSettings/></WeaponSlotHierarchicalTurret>
+    <WeaponSlotContained ID="3"><Weapon Template="" Upgrade=""/></WeaponSlotContained>
+  </WeaponSetUpdate></Behaviors>
+  <Body><PropBody id="Body"/></Body>
+</GameObject>
+<GameObject id="More" inheritFrom="Weapons">
+  <Behaviors><WeaponSetUpdate id="Gun">
+    <WeaponSlotHardpoint ID="7"><Weapon Template="More"/></WeaponSlotHardpoint>
+    <WeaponSlotTurret ID="4"><Weapon Template="Far"/><TurretSettings AllowsPitch="true"/></WeaponSlotTurret>
+  </WeaponSetUpdate></Behaviors>
+</GameObject>
+<GameObject id="Next" inheritFrom="More">
+  <Behaviors><WeaponSetUpdate id="Gun">
+    <WeaponSlotHierarchicalTurret ID="5" ParentID="4"><Weapon Template="Secondary"/><TurretSettings/></WeaponSlotHierarchicalTurret>
+  </WeaponSetUpdate></Behaviors>
+</GameObject>
+<GameObject id="Other" inheritFrom="More" xmlns:xai="uri:ea.com:eala:asset:instance">
+  <Behaviors><WeaponSetUpdate id="Gun" xai:joinAction="Overwrite"><WeaponSlotContained ID="3"><Weapon Template="Other"/></WeaponSlotContained></WeaponSetUpdate></Behaviors>
+</GameObject>
+<GameObject id="Visual">
+  <Draws><ScriptedModelDraw id="Display">
+    <ModelConditionState ParseCondStateType="PARSE_DEFAULT"><Model Name="Normal"/></ModelConditionState>
+    <ModelConditionState ParseCondStateType="PARSE_NORMAL" ConditionsYes="DAMAGED"><Model Name="Hit"/></ModelConditionState>
+    <AnimationState ParseCondStateType="PARSE_DEFAULT"><Animation AnimationName="Idle"/></AnimationState>
+    <AnimationState ParseCondStateType="PARSE_NORMAL" ConditionsYes="SOLD" Flags="START_FRAME_LAST">
+      <Animation AnimationName="Sell" AnimationMode="ONCE_BACKWARDS" AnimationBlendTime="0"/>
+      <ParticleSysBone BoneName="NONE" FXParticleSystemTemplate="Test" FollowBone="true"/>
+    </AnimationState>
+  </ScriptedModelDraw></Draws>
+  <Body><PropBody id="Body"/></Body>
+</GameObject>
+<GameObject id="DamagedVisual" inheritFrom="Visual">
+  <Draws><ScriptedModelDraw id="Display">
+    <ModelConditionState ParseCondStateType="PARSE_NORMAL" ConditionsYes="REALLYDAMAGED"><Model Name="Broken"/></ModelConditionState>
+    <AnimationState ParseCondStateType="PARSE_NORMAL" ConditionsYes="DAMAGED"><Animation AnimationName="Damaged"/></AnimationState>
+  </ScriptedModelDraw></Draws>
+</GameObject>
+<GameObject id="FinalVisual" inheritFrom="DamagedVisual" xmlns:xai="uri:ea.com:eala:asset:instance">
+  <Draws><ScriptedModelDraw id="Display">
+    <AnimationState ParseCondStateType="PARSE_NORMAL" ConditionsYes="MOVING"><Animation AnimationName="Run"/></AnimationState>
+  </ScriptedModelDraw></Draws>
+</GameObject>
+<GameObject id="EmptyState" inheritFrom="DamagedVisual">
+  <Draws><ScriptedModelDraw id="Display">
+    <ModelConditionState ParseCondStateType="PARSE_NORMAL" ConditionsYes="SOLD" Skeleton="" OverrideTooltip="">
+      <Model Name="W3DMesh:Final"/><WeaponFireFXBone WeaponSlotID="3" WeaponSlotType="SECONDARY_WEAPON" BoneName=""/>
+    </ModelConditionState>
+    <AnimationState ParseCondStateType="PARSE_NORMAL" ConditionsYes="MOVING" AnimNickName="" Name="" StateName="" EnteringStateFX="MoveFX">
+      <Animation AnimationName="Run" Flags="" AnimNickName="" UseWeaponTiming="true" WeaponTimingOrdering="SECONDARY_WEAPON" WeaponTimingSlotID="3"/>
+      <FXEvent Frame="4" Bone="" Effect="Flash"/>
+      <LuaEvent Frame="5" Data=""/>
+      <ParticleSysBone BoneName="" FXParticleSystemTemplate="Smoke"/>
+    </AnimationState>
+  </ScriptedModelDraw></Draws>
+</GameObject>
+<GameObject id="SetState" inheritFrom="DamagedVisual">
+  <Draws><ScriptedModelDraw id="Display">
+    <ModelConditionState ParseCondStateType="PARSE_NORMAL" ConditionsYes="SOLD" Skeleton="Frame" OverrideTooltip="Hint">
+      <Model Name="W3DMesh:Final"/><WeaponFireFXBone WeaponSlotID="3" WeaponSlotType="SECONDARY_WEAPON" BoneName="Barrel"/>
+    </ModelConditionState>
+    <AnimationState ParseCondStateType="PARSE_NORMAL" ConditionsYes="MOVING" AnimNickName="Alias" Name="State" StateName="Move" EnteringStateFX="MoveFX">
+      <Animation AnimationName="Run" Flags="Flags" AnimNickName="Action" UseWeaponTiming="true" WeaponTimingOrdering="SECONDARY_WEAPON" WeaponTimingSlotID="3"/>
+      <FXEvent Frame="4" Bone="Fire" Effect="Flash"/>
+      <LuaEvent Frame="5" Data="Event"/>
+      <ParticleSysBone BoneName="Bone" FXParticleSystemTemplate="Smoke"/>
+    </AnimationState>
+  </ScriptedModelDraw></Draws>
+</GameObject>
+<GameObject id="StateBase">
+  <Draws><ScriptedModelDraw id="Display">
+    <ModelConditionState id="Standard" ParseCondStateType="PARSE_DEFAULT"><Model Name="Normal"/></ModelConditionState>
+    <ModelConditionState id="Damage" ParseCondStateType="PARSE_NORMAL" ConditionsYes="DAMAGED"><Model Name="Damaged"/></ModelConditionState>
+  </ScriptedModelDraw></Draws>
+  <Body><PropBody id="Hull"/></Body>
+</GameObject>
+<GameObject id="StateMore" inheritFrom="StateBase">
+  <Draws><ScriptedModelDraw id="Display">
+    <ModelConditionState id="Damage" ConditionsYes="+MOVING"><Model Name="W3DMesh:Extra" ExtraMesh="true"/></ModelConditionState>
+  </ScriptedModelDraw></Draws>
+</GameObject>
+<GameObject id="StateReplace" inheritFrom="StateMore" xmlns:xai="uri:ea.com:eala:asset:instance">
+  <Draws><ScriptedModelDraw id="Display">
+    <ModelConditionState id="Damage" xai:joinAction="Overwrite" ParseCondStateType="PARSE_NORMAL" ConditionsYes="REALLYDAMAGED"><Model Name="New"/></ModelConditionState>
+  </ScriptedModelDraw></Draws>
+</GameObject>
+<GameObject id="StateRemove" inheritFrom="StateMore" xmlns:xai="uri:ea.com:eala:asset:instance">
+  <Draws><ScriptedModelDraw id="Display"><ModelConditionState id="Damage" xai:joinAction="Remove"/></ScriptedModelDraw></Draws>
+</GameObject>
+</AssetDeclaration>

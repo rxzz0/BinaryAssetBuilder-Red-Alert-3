@@ -2,10 +2,10 @@ use super::binary::BinaryData;
 use super::fx_list::validate_leaf;
 use super::game_object::{encode_render_material, encode_settings_shadow};
 use super::{
-    Marshaled, finite_number, hash_name, sage_time, sage_uint, significant_children,
+    Marshaled, finite_number, poid_attribute, sage_time, sage_uint, significant_children,
     validate_attributes, write_import,
 };
-use crate::compile::{SAGE_NS, invalid, required};
+use crate::compile::{SAGE_NS, invalid};
 use roxmltree::Node;
 use std::{io, path::Path};
 
@@ -39,13 +39,10 @@ pub(super) fn shader_override(node: Node<'_, '_>, path: &Path) -> io::Result<Mar
             path,
         )?;
         let offset = list + index * 16;
-        if let Some(shader) = rule.attribute("IfOriginalShaderIs") {
-            data.optional_word(offset, hash_name(shader))?;
+        if rule.has_attribute("IfOriginalShaderIs") {
+            data.optional_word(offset, poid_attribute(rule, "IfOriginalShaderIs", path)?)?;
         }
-        data.word(
-            offset + 4,
-            hash_name(required(rule, "ReplaceShaderName", path)?),
-        );
+        data.word(offset + 4, poid_attribute(rule, "ReplaceShaderName", path)?);
         data.string(
             offset + 8,
             rule.attribute("ReplaceTechniqueName")

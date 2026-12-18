@@ -32,12 +32,6 @@ pub(crate) type Output = (OsString, Contents);
 
 pub fn compile_apt_ui_directory(input: &Path, root: &Path, output: &Path) -> io::Result<()> {
     let sources = xml_sources(input, |_| true)?;
-    if sources.is_empty() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "no AptUI XML streams found",
-        ));
-    }
     let cache = output
         .ancestors()
         .find(|path| {

@@ -18,6 +18,7 @@ const SAGE_SCHEMA: &str = "uri:ea.com:eala:asset:schema";
 pub(in crate::compile) struct Schema {
     types: HashMap<String, Type>,
     type_order: Vec<String>,
+    integer_attributes: HashSet<String>,
     pub(in crate::compile) assets: Vec<(String, String)>,
     dependency_counts: OnceLock<HashMap<String, usize>>,
 }
@@ -173,6 +174,12 @@ impl Schema {
             match (child.tag_name().namespace(), child.tag_name().name()) {
                 (Some(XSD), "attribute") => {
                     if let Some(field) = self.field(name, "@", child) {
+                        if matches!(
+                            field.kind.as_str(),
+                            "SageDurationUnsignedInt" | "SageUnsignedShort"
+                        ) {
+                            self.integer_attributes.insert(field.name.clone());
+                        }
                         kind.fields.push(field);
                     }
                 }
@@ -424,6 +431,25 @@ impl Schema {
         false
     }
 
+    pub(in crate::compile) fn audio_reference_types(&self) -> Vec<(String, &'static str)> {
+        const BASES: [&str; 3] = ["BaseAudioEventInfo", "AudioFile", "AudioFileMP3Passthrough"];
+        let mut audio_types = Vec::new();
+        for name in &self.type_order {
+            let mut kind = name.as_str();
+            for _ in 0..64 {
+                let Some(base) = self.types.get(kind).and_then(|kind| kind.base.as_deref()) else {
+                    break;
+                };
+                if let Some(target) = BASES.iter().copied().find(|&target| target == base) {
+                    audio_types.push((name.clone(), target));
+                    break;
+                }
+                kind = base;
+            }
+        }
+        audio_types
+    }
+
     pub(in crate::compile) fn weak_references(
         &self,
         node: Node<'_, '_>,
@@ -478,7 +504,7 @@ impl Schema {
                 .iter()
                 .find(|field| field.name == child.tag_name().name())
             {
-                self.record_hash_field(field, child.text().unwrap_or_default(), path, hashes)?;
+                self.record_hash_field(field, &super::super::scalar_text(child), path, hashes)?;
                 self.collect_string_hashes(child, &field.kind, path, hashes)?;
             }
         }
@@ -557,7 +583,7 @@ impl Schema {
                 continue;
             };
             if let Some(target) = self.weak_reference_target(field) {
-                add_weak_reference(child.text().unwrap_or_default(), target, path, references)?;
+                add_weak_reference(&super::super::scalar_text(child), target, path, references)?;
             } else {
                 self.find_weak_references(child, &field.kind, path, shapes, references)?;
             }

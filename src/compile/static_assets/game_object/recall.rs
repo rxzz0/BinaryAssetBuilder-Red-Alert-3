@@ -327,17 +327,11 @@ pub(super) fn encode(
         }
     }
     if let Some(value) = node.attribute("WeatherDuration") {
-        data.word(
-            start + 0x1c,
-            value
-                .trim()
-                .parse()
-                .map_err(|_| invalid(path, "invalid WeatherDuration"))?,
-        );
+        data.word(start + 0x1c, super::super::duration_frames(value));
     }
-    required(node, TEMPLATE, path)?;
+    super::super::required_reference(node, TEMPLATE, path)?;
     if name == "InvisibilitySpecialPower" {
-        required(node, "InvisibilityTemplate", path)?;
+        super::super::required_reference(node, "InvisibilityTemplate", path)?;
     }
     for (name, value) in node.attributes().map(|a| (a.name(), a.value())).chain(
         (node.attribute(FILTER).is_none()).then_some((FILTER, "GenericSpecialPowerObjectFilter")),
@@ -510,7 +504,7 @@ pub(super) fn encode(
             if !child.has_tag_name((SAGE_NS, "Upgrade")) {
                 return Err(invalid(path, "expected PlayerUpgradeSpecialPower Upgrade"));
             }
-            let value = super::super::text_value(child, path)?;
+            let value = super::super::reference_value(child, path)?;
             upgrades.push(super::passive_area::reference(
                 value,
                 "UpgradeTemplate",

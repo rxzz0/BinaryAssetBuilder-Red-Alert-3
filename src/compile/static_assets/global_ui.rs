@@ -1,7 +1,7 @@
 use super::binary::BinaryData;
 use super::{
-    Marshaled, asset_reference, encode_words, fast_hash, finite_number, hash_name,
-    required_element, significant_children, text_value, validate_attributes, write_import,
+    Marshaled, asset_reference, encode_words, fast_hash, finite_number, hash_name, reference_value,
+    required_element, significant_children, validate_attributes, write_import,
 };
 use crate::compile::{SAGE_NS, has_content, invalid, required};
 use roxmltree::{Document, Node};
@@ -259,7 +259,7 @@ pub(super) fn health_bar_settings(node: Node<'_, '_>, path: &Path) -> io::Result
             start,
             import_health_bar(
                 &mut data,
-                required(mapping, "HealthBar", path)?,
+                super::required_reference(mapping, "HealthBar", path)?,
                 start / 4,
                 path,
             )?,
@@ -289,6 +289,9 @@ fn import_health_bar(
     word: usize,
     path: &Path,
 ) -> io::Result<u32> {
+    if value.is_empty() {
+        return Ok(0);
+    }
     let id = asset_reference(value, HEALTH_BAR, path)?;
     data.reference_types.push(id.type_id);
     data.references.push(id.into());
@@ -355,8 +358,12 @@ pub(super) fn object_filter(
     for (tag, offset) in [("IncludeThing", 96), ("ExcludeThing", 104)] {
         let mut ids = Vec::new();
         while let Some(item) = children.next_if(|item| item.has_tag_name((SAGE_NS, tag))) {
-            let asset = asset_reference(text_value(item, path)?, "GameObject", path)?;
-            ids.push(asset.instance_id);
+            let value = reference_value(item, path)?;
+            ids.push(if value.is_empty() {
+                0
+            } else {
+                asset_reference(value, "GameObject", path)?.instance_id
+            });
         }
         let first = binary.list(start + offset, ids.len(), 4)?;
         for (index, id) in ids.into_iter().enumerate() {
@@ -397,7 +404,12 @@ pub(super) fn kind_of_flags(value: &str, path: &Path) -> io::Result<[u32; 9]> {
 }
 
 pub(super) fn filter_reference_types(node: Node<'_, '_>) -> impl Iterator<Item = u32> {
-    std::iter::repeat_n(fast_hash(b"GameObject"), significant_children(node).count())
+    std::iter::repeat_n(
+        fast_hash(b"GameObject"),
+        significant_children(node)
+            .filter(|item| item.text().is_some_and(|text| !text.is_empty()))
+            .count(),
+    )
 }
 
 pub(super) fn enum_value(value: &str, options: &[&str], path: &Path) -> io::Result<u32> {

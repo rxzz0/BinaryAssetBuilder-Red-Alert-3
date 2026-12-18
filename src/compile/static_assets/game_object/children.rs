@@ -48,19 +48,8 @@ pub(super) fn encode(
         let items = data.list(start, costs.len(), 8)?;
         let mut entries = Vec::new();
         for (index, cost) in costs.iter().enumerate() {
-            validate_attributes(*cost, &["Account", "Amount"], data.path)?;
-            if has_content(*cost) {
-                return Err(invalid(data.path, "BuildCost cannot contain content"));
-            }
-            let account = required(*cost, "Account", data.path)?
-                .parse::<u32>()
-                .map_err(|_| invalid(data.path, "invalid BuildCost Account"))?;
-            let amount = required(*cost, "Amount", data.path)?
-                .parse::<i32>()
-                .map_err(|_| invalid(data.path, "invalid BuildCost Amount"))?;
             let offset = items + index * 8;
-            data.word(offset, account);
-            data.word(offset + 4, amount as u32);
+            data.money_transaction(offset, *cost)?;
             entries.push((
                 0,
                 Target::Table(Table::record(vec![
@@ -187,6 +176,55 @@ pub(super) fn encode(
         }
         targets.push(("LocomotorSet", Target::Table(Table::array(count, entries))));
     }
+    for (name, offset, variants) in [
+        (
+            "Buildable",
+            0x1a8,
+            &["YES", "IGNORE_PREREQUISITES", "NO", "ONLY_BY_AI"][..],
+        ),
+        (
+            "ThingClass",
+            0x1ac,
+            &[
+                "UNSPECIFIED",
+                "HORDE_UNIT",
+                "CHARACTER_UNIT",
+                "CAVALRY_UNIT",
+                "MEDIUM_MONSTER",
+                "LARGE_MONSTER",
+                "PROP",
+                "CIV_BUILDING",
+                "WALL_PIECE",
+                "FACTION_BUILDING",
+                "LANDMARK_BUILDING",
+                "GROUND_COVER",
+                "BUSH",
+                "TREE",
+                "MACHINE",
+                "BUFF",
+            ][..],
+        ),
+    ] {
+        if let Some(child) = find(node, name)? {
+            let text = super::super::string_element(child, data.path)?;
+            let index = variants
+                .iter()
+                .position(|v| *v == text)
+                .ok_or_else(|| invalid(data.path, format!("invalid {name}")))?;
+            data.word(offset, index as u32);
+        }
+    }
+    for (name, pointer) in [
+        ("BuildFadeInOnCreateList", 0x1b0),
+        ("BuildVariations", 0x1b4),
+    ] {
+        if let Some(child) = find(node, name)? {
+            // EA emits an allocated, zero-count token array even for nonempty StringList text.
+            super::super::string_element(child, data.path)?;
+            let start = data.allocate(pointer, 8)?;
+            targets.push((name, Target::Table(Table::array(start, []))));
+        }
+    }
     let equivalents = node
         .children()
         .filter(|child| child.has_tag_name((SAGE_NS, "EquivalentTo")))
@@ -196,6 +234,23 @@ pub(super) fn encode(
         let table = super::spawn::id_list(data, 0x1b8, equivalents)?;
         targets.push(("EquivalentTo", Target::Table(table)));
     }
+    if let Some(color) = find(node, "DisplayColor")? {
+        data.word(0x1c0, super::super::color4(color, data.path)?);
+    }
+    if let Some(child) = find(node, "Flammability")? {
+        let names = ["Fuel", "MaxBurnRate", "Decay", "Resistance"];
+        leaf(child, &names, data)?;
+        let start = data.allocate(0x1c4, 16)?;
+        let mut entries = Vec::new();
+        for (i, name) in names.into_iter().enumerate() {
+            let offset = start + 4 * i;
+            if let Some(v) = child.attribute(name) {
+                data.word(offset, super::super::sage_uint(v, name, data.path)?);
+            }
+            entries.push(Entry::named(name, 0x7631_77a4, Target::Data(offset)));
+        }
+        targets.push(("Flammability", Target::Table(Table::record(entries))));
+    }
     if let Some(child) = find(node, "SkirmishAIInformation")? {
         targets.push((
             "SkirmishAIInformation",
@@ -203,6 +258,202 @@ pub(super) fn encode(
         ));
     }
     Ok(targets)
+}
+
+fn leaf(node: Node<'_, '_>, names: &[&str], data: &BinaryData<'_>) -> io::Result<()> {
+    validate_attributes(node, names, data.path)?;
+    if has_content(node) {
+        return Err(invalid(
+            data.path,
+            format!("unexpected content in {}", node.tag_name().name()),
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn after_geometry(
+    node: Node<'_, '_>,
+    data: &mut BinaryData<'_>,
+    references: &mut Vec<AssetReference>,
+    types: &mut Vec<u32>,
+    targets: &mut Vec<(&str, Target)>,
+) -> io::Result<()> {
+    for (name, pointer) in [("ReplaceModule", 0x1ec), ("InheritableModule", 0x1f0)] {
+        if let Some(child) = find(node, name)? {
+            leaf(child, &[], data)?;
+            // Empty records have storage but retain their null token target.
+            data.allocate(pointer, 4)?;
+        }
+    }
+    for (name, pointer, attr, kind, token) in [
+        (
+            "AutoResolveArmor",
+            0x1f4,
+            "Armor",
+            "ArmorTemplate",
+            0x6184_1e8b,
+        ),
+        (
+            "AutoResolveWeapon",
+            0x1f8,
+            "Weapon",
+            "WeaponTemplate",
+            0xd046_dd22,
+        ),
+    ] {
+        let Some(child) = find(node, name)? else {
+            continue;
+        };
+        validate_attributes(child, &[attr], data.path)?;
+        let start = data.allocate(pointer, 20)?;
+        let id = super::passive_area::reference(
+            child.attribute(attr).unwrap_or_default(),
+            kind,
+            data.path,
+            references,
+            types,
+        )?;
+        data.word(start, id);
+        let mut entries = vec![Entry::named(attr, token, Target::Data(start))];
+        let mut items = super::super::significant_children(child).peekable();
+        for (tag, offset) in [("RequiredUpgrade", 4), ("ExcludedUpgrade", 12)] {
+            let mut ids = Vec::new();
+            while items.peek().is_some_and(|n| n.has_tag_name((SAGE_NS, tag))) {
+                ids.push(super::spawn::weak_reference(
+                    items.next().unwrap(),
+                    "UpgradeTemplate",
+                    data,
+                    types,
+                )?);
+            }
+            let table = super::spawn::id_list(data, start + offset, ids)?;
+            entries.push(Entry::named(tag, 0x26fa_cfc7, Target::Table(table)));
+        }
+        if items.next().is_some() {
+            return Err(invalid(data.path, format!("unexpected child in {name}")));
+        }
+        targets.push((name, Target::Table(Table::record(entries))));
+    }
+    for (name, pointer) in [
+        ("FormationPreviewDecal", 0x1fc),
+        ("FormationPreviewItemDecal", 0x200),
+    ] {
+        let Some(child) = find(node, name)? else {
+            continue;
+        };
+        leaf(child, &["Texture", "Width", "Height"], data)?;
+        let start = data.allocate(pointer, 16)?;
+        if let Some(texture) = child.attribute("Texture") {
+            data.string(start, texture)?;
+        }
+        for (field, offset) in [("Width", 8), ("Height", 12)] {
+            let value = super::super::finite_number(
+                child.attribute(field).unwrap_or("50"),
+                field,
+                data.path,
+            )?;
+            data.word(start + offset, value.to_bits());
+        }
+        let entries = super::draws::fields(
+            start,
+            &[
+                ("Texture", 0x805d_25f4, 0),
+                ("Width", 0x6458_64f3, 8),
+                ("Height", 0x6458_64f3, 12),
+            ],
+        )
+        .collect();
+        targets.push((name, Target::Table(Table::record(entries))));
+    }
+    if let Some(child) = find(node, "LiveCameraOffset")? {
+        let start = data.allocate(0x204, 12)?;
+        encode_geometry_vector(child, start, &["x", "y", "z"], data)?;
+        targets.push(("LiveCameraOffset", Target::Data(start)));
+    }
+    Ok(())
+}
+
+pub(super) fn cameos(node: Node<'_, '_>, data: &mut BinaryData<'_>) -> io::Result<Option<Target>> {
+    let items: Vec<_> = node
+        .children()
+        .filter(|n| n.has_tag_name((SAGE_NS, "UpgradeCameo")))
+        .collect();
+    if items.is_empty() {
+        return Ok(None);
+    }
+    if items.len() > 5 {
+        return Err(invalid(data.path, "too many UpgradeCameo elements"));
+    }
+    let start = data.list(0x214, items.len(), 8)?;
+    let mut entries = Vec::new();
+    for (i, item) in items.into_iter().enumerate() {
+        let offset = start + i * 8;
+        data.string(offset, &super::super::string_element(item, data.path)?)?;
+        entries.push((0, Target::Data(offset)));
+    }
+    Ok(Some(Target::Table(Table::array(0x214, entries))))
+}
+
+pub(super) fn auto_info(
+    node: Node<'_, '_>,
+    data: &mut BinaryData<'_>,
+    references: &mut Vec<AssetReference>,
+    types: &mut Vec<u32>,
+) -> io::Result<Option<Target>> {
+    let Some(child) = find(node, "AutoResolveInfo")? else {
+        return Ok(None);
+    };
+    let fields = [
+        ("AutoResolveUnitType", 0x1a29_33aa, 0),
+        ("AutoResolveBody", 0xbdf0_7965, 8),
+        ("AutoResolveArmor", 0x6184_1e8b, 12),
+        ("AutoResolveWeapon", 0xd046_dd22, 16),
+        ("AutoResolveLeadership", 0x1a29_33aa, 20),
+        ("AutoResolveCombatChain", 0x1a29_33aa, 28),
+    ];
+    leaf(child, &fields.map(|f| f.0), data)?;
+    let start = data.allocate(0x220, 36)?;
+    for attr in child.attributes() {
+        let (offset, kind) = match attr.name() {
+            "AutoResolveArmor" => (12, "ArmorTemplate"),
+            "AutoResolveWeapon" => (16, "WeaponTemplate"),
+            _ => continue,
+        };
+        let id = super::passive_area::reference(attr.value(), kind, data.path, references, types)?;
+        data.word(start + offset, id);
+    }
+    if let Some(id) = child.attribute("AutoResolveBody") {
+        data.word(start + 8, super::super::hash_name(id));
+    }
+    for (name, _, offset) in [fields[0], fields[4], fields[5]] {
+        if let Some(s) = child.attribute(name) {
+            data.string(start + offset, s)?;
+        }
+    }
+    Ok(Some(Target::Table(Table::record(
+        super::draws::fields(start, &fields).collect(),
+    ))))
+}
+
+pub(super) fn display_upgrades(
+    node: Node<'_, '_>,
+    data: &mut BinaryData<'_>,
+    types: &mut Vec<u32>,
+) -> io::Result<Option<Target>> {
+    let ids = node
+        .children()
+        .filter(|n| n.has_tag_name((SAGE_NS, "DisplayUpgrade")))
+        .map(|child| super::spawn::weak_reference(child, "UpgradeTemplate", data, types))
+        .collect::<io::Result<Vec<_>>>()?;
+    if ids.is_empty() {
+        return Ok(None);
+    }
+    if ids.len() > 2 {
+        return Err(invalid(data.path, "too many DisplayUpgrade elements"));
+    }
+    Ok(Some(Target::Table(super::spawn::id_list(
+        data, 0x234, ids,
+    )?)))
 }
 
 pub(in crate::compile::static_assets) fn dependency(

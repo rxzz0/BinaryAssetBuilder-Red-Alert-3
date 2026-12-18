@@ -118,8 +118,7 @@ pub fn merge_assets(input: &Path, assets_directory: &Path) -> io::Result<usize> 
                 }
                 let replacement = incoming_ids.get(&entry.id);
                 if let Some(asset) = replacement
-                    && (!entry.name.eq_ignore_ascii_case(asset.name.as_bytes())
-                        || entry.type_hash != asset.type_hash)
+                    && !entry.name.eq_ignore_ascii_case(asset.name.as_bytes())
                 {
                     return Err(invalid(
                         input,
@@ -310,13 +309,17 @@ mod tests {
         }
 
         fn archive(&self, name: &str, bytes: &[u8]) {
-            let id = animation_id(&name.to_ascii_lowercase());
+            self.typed_archive("W3DAnimation", name, ANIMATION_TYPE_HASH, bytes);
+        }
+
+        fn typed_archive(&self, kind: &str, name: &str, type_hash: u32, bytes: &[u8]) {
             let reference = animation_id("keep");
-            let name = format!("W3DAnimation:{name}");
+            let instance_id = fast_hash(name.to_ascii_lowercase().as_bytes());
+            let name = format!("{kind}:{name}");
             let mut data: Vec<_> = [
-                id.type_id,
-                id.instance_id,
-                ANIMATION_TYPE_HASH,
+                fast_hash(kind.as_bytes()),
+                instance_id,
+                type_hash,
                 231,
                 1,
                 bytes.len() as u32,
@@ -347,6 +350,43 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn merges_opaque_types_and_replacements_with_other_schema_hashes() {
+        let stream = TestStream::new();
+        stream.typed_archive("W3DAnimation", "Replace", 12345, b"edit");
+        stream.typed_archive("CustomType", "Probe", 12345, b"data");
+        stream.typed_archive("AptDatData", "Probe", 12345, b"data");
+        let input = stream.0.join("mod.manifest");
+        assert_eq!(merge_assets(&input, &stream.0.join("archives")).unwrap(), 3);
+        let raw = fs::read(&input).unwrap();
+        let merged = Manifest::parse(&raw).unwrap();
+        assert_eq!(merged.assets.len(), 4);
+        assert_eq!(merged.assets[2].id, animation_id("replace"));
+        for entry in &merged.assets[..3] {
+            assert_eq!(entry.type_hash, 12345);
+            assert_eq!(entry.tokenized, Some(0));
+        }
+        check_linked_files(&input, &merged).unwrap();
+    }
+
+    #[test]
+    fn merged_game_objects_keep_tokenization_and_references() {
+        let stream = TestStream::new();
+        stream.typed_archive("GameObject", "Probe", 0xcb8d_0980, b"test");
+        let input = stream.0.join("mod.manifest");
+        assert_eq!(merge_assets(&input, &stream.0.join("archives")).unwrap(), 1);
+        let raw = fs::read(&input).unwrap();
+        let merged = Manifest::parse(&raw).unwrap();
+        let object = &merged.assets[0];
+        assert_eq!(object.id.type_id, fast_hash(b"GameObject"));
+        assert_eq!(object.tokenized, Some(1));
+        assert_eq!(
+            object.references.iter().collect::<Vec<_>>(),
+            [animation_id("keep")]
+        );
+        check_linked_files(&input, &merged).unwrap();
     }
 
     #[test]

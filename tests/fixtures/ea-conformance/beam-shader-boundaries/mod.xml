@@ -1,0 +1,101 @@
+<AssetDeclaration xmlns:xai="uri:ea.com:eala:asset:instance" xmlns="uri:ea.com:eala:asset">
+  <ConnectionLineManager id="Links">
+    <FXShader ShaderName="" TechniqueName="" TechniqueIndex="007">
+      <Constants>
+        <Float Name="">
+          <Value> -0 </Value>
+          <Value>1E-38</Value>
+          <Value>3.4028234E+38</Value>
+        </Float>
+        <Texture Name="Skin">
+          <Value>SkinA</Value>
+        </Texture>
+        <Int Name="Index">
+          <Value>+002</Value>
+        </Int>
+        <Bool Name="Enabled">
+          <Value>1</Value>
+        </Bool>
+        <Texture Name="Alt">
+          <Value>SkinB</Value>
+        </Texture>
+      </Constants>
+    </FXShader>
+  </ConnectionLineManager>
+  <ConnectionLineManager id="LinksChild" inheritFrom="Links">
+    <FXShader xai:joinAction="Overwrite" ShaderName="New.fx">
+      <Constants />
+    </FXShader>
+  </ConnectionLineManager>
+  <GameObject id="Beams">
+    <Draws>
+      <LaserDraw id="Laser" UseDistortionShader="true" Texture1_NumFrames="0x0000000A" LaserStateID="0xFFFFFFFF">
+        <FXShader ShaderName="" TechniqueName="" TechniqueIndex="007">
+          <Constants>
+            <Float Name="">
+              <Value> -0 </Value>
+              <Value>1E-38</Value>
+              <Value>3.4028234E+38</Value>
+            </Float>
+            <Texture Name="Skin">
+              <Value>SkinA</Value>
+            </Texture>
+            <Int Name="Index">
+              <Value>+002</Value>
+            </Int>
+            <Bool Name="Enabled">
+              <Value>1</Value>
+            </Bool>
+            <Texture Name="Alt">
+              <Value>SkinB</Value>
+            </Texture>
+          </Constants>
+        </FXShader>
+      </LaserDraw>
+      <StreamDraw id="Stream" HitFx="FXList:Hit" NumTubeSides="0x0000000C">
+        <FXShader ShaderName="" TechniqueName="" TechniqueIndex="007">
+          <Constants>
+            <Float Name="">
+              <Value> -0 </Value>
+              <Value>1E-38</Value>
+              <Value>3.4028234E+38</Value>
+            </Float>
+            <Texture Name="Skin">
+              <Value>SkinA</Value>
+            </Texture>
+            <Int Name="Index">
+              <Value>+002</Value>
+            </Int>
+            <Bool Name="Enabled">
+              <Value>1</Value>
+            </Bool>
+            <Texture Name="Alt">
+              <Value>SkinB</Value>
+            </Texture>
+          </Constants>
+        </FXShader>
+        <ParticleSystems>
+          <ParticleSys>Cloud</ParticleSys>
+          <ParticleSys />
+        </ParticleSystems>
+      </StreamDraw>
+    </Draws>
+    <Body>
+      <PropBody id="Hull" />
+    </Body>
+  </GameObject>
+  <GameObject id="BeamsChild" inheritFrom="Beams">
+    <Draws>
+      <LaserDraw id="Laser">
+        <FXShader xai:joinAction="Overwrite" ShaderName="New.fx">
+          <Constants />
+        </FXShader>
+      </LaserDraw>
+      <StreamDraw id="Stream">
+        <FXShader xai:joinAction="Overwrite" ShaderName="New.fx">
+          <Constants />
+        </FXShader>
+      </StreamDraw>
+    </Draws>
+  </GameObject>
+</AssetDeclaration>

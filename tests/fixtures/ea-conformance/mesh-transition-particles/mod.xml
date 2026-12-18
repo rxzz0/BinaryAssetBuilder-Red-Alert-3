@@ -1,0 +1,59 @@
+<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+  <W3DMesh id="MeshProbe" CastShadow="true" GeometryType="Normal">
+    <BoundingBox><Min X="0" Y="0" Z="0"/><Max X="1" Y="1" Z="0"/></BoundingBox>
+    <BoundingSphere Radius="1"><Center X=".5" Y=".5" Z="0"/></BoundingSphere>
+    <Vertices><V X="0" Y="0" Z="0"/><V X="1" Y="0" Z="0"/><V X="0" Y="1" Z="0"/></Vertices>
+    <Normals><N X="0" Y="0" Z="1"/><N X="0" Y="0" Z="1"/><N X="0" Y="0" Z="1"/></Normals>
+    <TexCoords><T X="0" Y="0"/><T X="1" Y="0"/><T X="0" Y="1"/></TexCoords>
+    <Triangles><T><V>0</V><V>1</V><V>2</V><Nrm X="0" Y="0" Z="1"/><Dist>0</Dist></T></Triangles>
+    <FXShader ShaderName="Infantry.fx" TechniqueIndex="255" TechniqueName="Detail"><Constants><Texture Name="DiffuseTexture"><Value>MeshProbeTexture</Value></Texture><Float Name="Color"><Value>1.25E+2</Value><Value>NaN</Value><Value>INF</Value><Value>-INF</Value></Float>
+      <Int Name=""><Value>-2147483648</Value></Int>
+      <Bool Name="Enabled"><Value> 0 </Value></Bool>
+      <Texture Name="Other"><Value>Texture:OtherSkin</Value></Texture>
+      <Texture Name="DiffuseTexture"><Value>MeshProbeTexture</Value></Texture><Texture Name="Unused"><Value/></Texture>
+    </Constants></FXShader>
+  </W3DMesh>
+  <GameObject id="ParticleProbe">
+    <Draws><ScriptedModelDraw id="Display">
+      <ModelConditionState id="Shell" ParseCondStateType="PARSE_DEFAULT">
+        <Model Name="MeshProbe"/>
+        <ParticleSysBone id="Steam" BoneName="Flügel" FXParticleSystemTemplate="Steam"/>
+      </ModelConditionState>
+      <AnimationState ParseCondStateType="PARSE_TRANSITION" Name="Deploy">
+        <Animation AnimationName="Go" AnimationPriority="0x00000002"/>
+        <ParticleSysBone id="Smoke" BoneName="Vent" FXParticleSystemTemplate="FXParticleSystemTemplate:Smoke" FollowBone="true" FXTrigger="TREBUCHET_ROCK" FXAction="SPAWN" OnlyIfOnLand="true" PersistID="0x00000007"/>
+        <ParticleSysBone BoneName="" FXParticleSystemTemplate="" FXTrigger="CATAPULT_ROCK" FXAction="HOLD" OnlyIfOnWater="true"/>
+        <ParticleSysBone FXAction="KILL" PersistID="0xFFFFFFFF"/>
+      </AnimationState>
+    </ScriptedModelDraw></Draws>
+    <Body><PropBody id="Hull"/></Body>
+  </GameObject>
+  <GameObject id="ParticleVariant" inheritFrom="ParticleProbe">
+    <Draws><ScriptedModelDraw id="Display">
+      <ModelConditionState id="Shell">
+        <ParticleSysBone id="Steam" FollowBone="true"/>
+        <ParticleSysBone id="Dust" FXParticleSystemTemplate="Dust"/>
+      </ModelConditionState>
+      <AnimationState ParseCondStateType="PARSE_TRANSITION" Name="Undeploy">
+        <ParticleSysBone FXParticleSystemTemplate="Dust" PersistID="4294967295"/>
+      </AnimationState>
+    </ScriptedModelDraw></Draws>
+  </GameObject>
+  <W3DMesh id="NewSkin" inheritFrom="MeshProbe">
+    <FXShader TechniqueIndex="3"><Constants>
+      <Texture Name="Additional"><Value>SkinB</Value></Texture>
+      <Float Name="Color"><Value>0.45</Value></Float>
+    </Constants></FXShader>
+  </W3DMesh>
+  <W3DMesh id="Replacement" inheritFrom="NewSkin" xmlns:xai="uri:ea.com:eala:asset:instance">
+    <FXShader xai:joinAction="Overwrite" ShaderName="Basic.fx"><Constants/></FXShader>
+  </W3DMesh>
+  <GameObject id="ParticleFinal" inheritFrom="ParticleVariant" xmlns:xai="uri:ea.com:eala:asset:instance">
+    <Draws><ScriptedModelDraw id="Display">
+      <ModelConditionState id="Shell">
+        <ParticleSysBone id="Steam" xai:joinAction="Remove"/>
+        <ParticleSysBone id="Dust" xai:joinAction="Overwrite" BoneName="Fan" PersistID="4"/>
+      </ModelConditionState>
+    </ScriptedModelDraw></Draws>
+  </GameObject>
+</AssetDeclaration>

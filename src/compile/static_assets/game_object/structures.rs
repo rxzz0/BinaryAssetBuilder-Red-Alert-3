@@ -3,7 +3,7 @@ use super::super::tokenized::{Entry, Table, Target};
 use super::super::{
     AssetReference, finite_number, hash_name, sage_time, significant_children, validate_attributes,
 };
-use super::draws::boolean;
+use super::{audio_reference, draws::boolean};
 use crate::compile::{SAGE_NS, has_content, invalid, required};
 use roxmltree::Node;
 use std::io;
@@ -116,15 +116,7 @@ pub(super) fn encode(
             );
             let sound = if let Some(value) = node.attribute("UnpackCompleteSound") {
                 let target = data.allocate(offset + 0xc, 4)?;
-                let ordinal = if value.trim().is_empty() {
-                    0
-                } else {
-                    let name = value.split_once('\\').map_or(value, |(name, _)| name);
-                    let id = super::super::asset_reference(name, "BaseAudioEventInfo", data.path)?;
-                    references.push(id.into());
-                    reference_types.push(id.type_id);
-                    references.len() as u32
-                };
+                let ordinal = audio_reference(value, data.path, references, reference_types)?;
                 data.word(target, ordinal);
                 Target::Data(target)
             } else {

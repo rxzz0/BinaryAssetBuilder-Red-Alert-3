@@ -136,11 +136,9 @@ fn encode_nugget(
         return Err(invalid(path, "unexpected SubObjectsUpgrade Nugget child"));
     }
 
-    let value = required(node, "Upgrade", path)?;
-    let plain = value.split_once('\\').map_or(value, |(name, _)| name);
-    let id = asset_reference(plain, "UpgradeTemplate", path)?;
-    reference_types.push(id.type_id);
-    data.word(start + 0x18, id.instance_id);
+    let value = super::super::required_reference(node, "Upgrade", path)?;
+    let id = super::super::weak_reference_id(value, "UpgradeTemplate", path, reference_types)?;
+    data.word(start + 0x18, id);
 
     let mut entries = Vec::new();
     for (name, offset) in [("ShowSubObjects", 0), ("HideSubObjects", 8)] {

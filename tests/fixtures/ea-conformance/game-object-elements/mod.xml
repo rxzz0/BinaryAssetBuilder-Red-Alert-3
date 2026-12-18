@@ -1,0 +1,23 @@
+<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+  <GameObject id="CheckBuildable"><Buildable>NO</Buildable><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="CheckThingClass"><ThingClass>HORDE_UNIT</ThingClass><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="CheckBuildFadeInOnCreateList"><BuildFadeInOnCreateList>Alpha Beta</BuildFadeInOnCreateList><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="CheckBuildVariations"><BuildVariations>Gamma Delta</BuildVariations><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="CheckDisplayColor"><DisplayColor R="12" G="45" B="67" A="89"/><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="CheckFlammability"><Flammability Fuel="11" MaxBurnRate="22" Decay="33" Resistance="44"/><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="CheckReplaceModule"><Body><PropBody id="Body"/></Body><ReplaceModule/></GameObject>
+  <GameObject id="CheckInheritableModule"><Body><PropBody id="Body"/></Body><InheritableModule/></GameObject>
+  <GameObject id="CheckAutoResolveArmor"><Body><PropBody id="Body"/></Body><AutoResolveArmor Armor="ArmorA"><RequiredUpgrade>Up1</RequiredUpgrade><ExcludedUpgrade>Up2</ExcludedUpgrade></AutoResolveArmor></GameObject>
+  <GameObject id="CheckAutoResolveWeapon"><Body><PropBody id="Body"/></Body><AutoResolveWeapon Weapon="WeaponA"><RequiredUpgrade>Up1</RequiredUpgrade></AutoResolveWeapon></GameObject>
+  <GameObject id="CheckFormationPreviewDecal"><Body><PropBody id="Body"/></Body><FormationPreviewDecal Texture="Sample" Width="11" Height="22"/></GameObject>
+  <GameObject id="CheckFormationPreviewItemDecal"><Body><PropBody id="Body"/></Body><FormationPreviewItemDecal/></GameObject>
+  <GameObject id="CheckLiveCameraOffset"><Body><PropBody id="Body"/></Body><LiveCameraOffset x="1" y="2" z="3"/></GameObject>
+  <GameObject id="CheckUpgradeCameo"><Body><PropBody id="Body"/></Body><UpgradeCameo>A</UpgradeCameo><UpgradeCameo>B</UpgradeCameo></GameObject>
+  <GameObject id="CheckAutoResolveInfo"><Body><PropBody id="Body"/></Body><AutoResolveInfo AutoResolveUnitType="A" AutoResolveBody="Body" AutoResolveArmor="ArmorA" AutoResolveWeapon="WeaponA" AutoResolveLeadership="B" AutoResolveCombatChain="C"/></GameObject>
+  <GameObject id="CheckDisplayUpgrade"><Body><PropBody id="Body"/></Body><DisplayUpgrade>Up1</DisplayUpgrade><DisplayUpgrade>Up2</DisplayUpgrade></GameObject>
+  <GameObject id="Checkallchildren"><Buildable>NO</Buildable><ThingClass>HORDE_UNIT</ThingClass><BuildFadeInOnCreateList>Alpha Beta</BuildFadeInOnCreateList><BuildVariations>Gamma Delta</BuildVariations><DisplayColor R="12" G="45" B="67" A="89"/><Flammability Fuel="11" MaxBurnRate="22" Decay="33" Resistance="44"/><Body><PropBody id="Body"/></Body><ReplaceModule/><InheritableModule/><AutoResolveArmor Armor="ArmorA"><RequiredUpgrade>Up1</RequiredUpgrade><ExcludedUpgrade>Up2</ExcludedUpgrade></AutoResolveArmor><AutoResolveWeapon Weapon="WeaponA"><RequiredUpgrade>Up1</RequiredUpgrade></AutoResolveWeapon><FormationPreviewDecal Texture="Sample" Width="11" Height="22"/><FormationPreviewItemDecal/><LiveCameraOffset x="1" y="2" z="3"/><UpgradeCameo>A</UpgradeCameo><UpgradeCameo>B</UpgradeCameo><AutoResolveInfo AutoResolveUnitType="A" AutoResolveBody="Body" AutoResolveArmor="ArmorA" AutoResolveWeapon="WeaponA" AutoResolveLeadership="B" AutoResolveCombatChain="C"/><DisplayUpgrade>Up1</DisplayUpgrade><DisplayUpgrade>Up2</DisplayUpgrade></GameObject>
+  <GameObject id="Checkempty"><Buildable/><ThingClass/><BuildVariations/><DisplayColor/><Flammability/><Body><PropBody id="Body"/></Body><AutoResolveArmor/><AutoResolveWeapon/><FormationPreviewDecal/><LiveCameraOffset/><UpgradeCameo/><AutoResolveInfo/><DisplayUpgrade/></GameObject>
+  <GameObject id="Checklists"><BuildVariations>Alpha</BuildVariations><Body><PropBody id="Body"/></Body><UpgradeCameo>Three</UpgradeCameo></GameObject>
+  <GameObject id="Checkenums"><Buildable>ONLY_BY_AI</Buildable><ThingClass>BUFF</ThingClass><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="Checkbody"><Buildable>IGNORE_PREREQUISITES</Buildable><DisplayColor R="12" G="34" B="56"/><Body><PropBody id="Body"/></Body><AutoResolveInfo AutoResolveBody="Test"/></GameObject>
+</AssetDeclaration>

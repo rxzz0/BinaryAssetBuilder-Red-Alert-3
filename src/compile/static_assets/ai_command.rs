@@ -1,6 +1,7 @@
 use super::ai_strategic::{boolean_bytes, enum_index, flags};
 use super::binary::BinaryData;
 use super::global_ui::{filter_reference_types, kind_of_flags, object_filter};
+use super::sage_int as integer;
 use super::{
     Marshaled, finite_number, sage_angle, sage_time, schema_enums, significant_children,
     validate_attributes, write_import,
@@ -8,7 +9,6 @@ use super::{
 use crate::compile::{SAGE_NS, has_content, invalid, required};
 use roxmltree::Node;
 use std::io;
-use std::path::Path;
 use std::sync::OnceLock;
 
 pub(super) const SCHEMA: &str =
@@ -176,7 +176,7 @@ pub(super) fn write_info(
         let target = data.allocate(start + 160, 28)?;
         write_weapon_fields(weapon, target, data)?;
         write_import(
-            required(weapon, "Weapon", path)?,
+            super::required_reference(weapon, "Weapon", path)?,
             "WeaponTemplate",
             target,
             data,
@@ -263,12 +263,4 @@ pub(super) fn write_weapon_fields(
     );
     data.word(start + 24, boolean_bytes(node, &BOOLS, path)?);
     Ok(())
-}
-
-fn integer(value: &str, field: &str, path: &Path) -> io::Result<u32> {
-    value
-        .trim()
-        .parse::<i32>()
-        .map(|v| v as u32)
-        .map_err(|_| invalid(path, format!("invalid {field}")))
 }

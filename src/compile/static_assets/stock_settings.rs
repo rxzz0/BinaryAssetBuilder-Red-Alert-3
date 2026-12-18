@@ -1,6 +1,7 @@
 use super::binary::BinaryData;
 use super::fx_list::{boolean, validate_leaf};
 use super::global_ui::enum_value;
+use super::string_element as leaf_text;
 use super::{
     Marshaled, finite_number, percentage, sage_int, sage_time, sage_uint, significant_children,
     text_value, validate_attributes, write_import,
@@ -33,20 +34,6 @@ fn children<'a, 'input>(
         .collect()
 }
 
-fn leaf_text(node: Node<'_, '_>, path: &Path) -> io::Result<String> {
-    validate_attributes(node, &[], path)?;
-    if node.children().any(|child| child.is_element()) {
-        return Err(invalid(
-            path,
-            format!("unexpected {} child", node.tag_name().name()),
-        ));
-    }
-    Ok(node
-        .children()
-        .filter(Node::is_text)
-        .filter_map(|child| child.text())
-        .collect())
-}
 pub(super) fn water_textures(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> {
     validate_attributes(node, &["id", "Type"], path)?;
     let kind = match required(node, "Type", path)?.trim() {
@@ -72,12 +59,7 @@ pub(super) fn water_textures(node: Node<'_, '_>, path: &Path) -> io::Result<Mars
 }
 
 pub(super) fn asset_report(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> {
-    fn string_hash(node: Node<'_, '_>, field: &str, path: &Path) -> io::Result<u32> {
-        let value = required(node, field, path)?;
-        let bytes = crate::compile::windows_1252(value)
-            .ok_or_else(|| invalid(path, format!("invalid asset report {field}")))?;
-        Ok(crate::hash::asset_string_hash(&bytes))
-    }
+    use super::string_hash_attribute as string_hash;
 
     validate_attributes(node, &["id"], path)?;
     let reports = children(node, "AssetReport", path)?;
@@ -140,17 +122,20 @@ pub(super) fn downloadable_content(node: Node<'_, '_>, path: &Path) -> io::Resul
         }
         let entries = data.list(offset + 4, assets.len(), 4)?;
         for (index, asset) in assets.into_iter().enumerate() {
-            let reference =
-                super::asset_reference(text_value(asset, path)?, "DLContentObject", path)?;
-            data.word(entries + index * 4, reference.instance_id);
-            result.reference_types.push(reference.type_id);
+            let id = super::weak_reference_id(
+                super::reference_value(asset, path)?,
+                "DLContentObject",
+                path,
+                &mut result.reference_types,
+            )?;
+            data.word(entries + index * 4, id);
         }
     }
     let start = data.list(12, patches.len(), 12)?;
     for (index, patch) in patches.into_iter().enumerate() {
         validate_leaf(patch, &["Name", "PatchNumber"], path)?;
         let offset = start + index * 12;
-        data.string(offset, required(patch, "Name", path)?)?;
+        data.string(offset, super::string_attribute(patch, "Name", path)?)?;
         data.payload[offset + 8] = byte(patch, "PatchNumber", path)?;
     }
     data.relocations.sort_unstable();

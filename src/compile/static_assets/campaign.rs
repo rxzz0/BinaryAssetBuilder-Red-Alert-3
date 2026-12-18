@@ -1,7 +1,7 @@
 use super::binary::BinaryData;
 use super::{
-    Marshaled, asset_reference, finite_number, hash_name, required_element, significant_children,
-    text_value, validate_attributes,
+    Marshaled, finite_number, hash_name, required_element, significant_children,
+    validate_attributes,
 };
 use crate::compile::{SAGE_NS, has_content, invalid, required};
 use roxmltree::Node;
@@ -52,19 +52,32 @@ pub(super) fn mission(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> 
         if entry.children().any(|child| child.is_element()) {
             return Err(invalid(path, "invalid mission Prerequisite"));
         }
-        let value = entry
-            .text()
-            .unwrap_or("-1")
+        let value = crate::compile::element_default(entry)
+            .or_else(|| entry.text())
+            .unwrap_or_default()
             .trim()
             .parse::<i32>()
             .map_err(|_| invalid(path, "invalid mission Prerequisite"))?;
         binary.word(list + 4 * index, value as u32);
     }
+    // The schema marks these references pipelineOnly. EA emits no import.
+    for entry in take_children(&mut children, "PrerequisiteTemplate") {
+        let value = super::string_element(entry, path)?;
+        if !value.trim().is_empty() {
+            let reference = super::asset_reference(&value, "MissionTemplate", path)?;
+            data.reference_types.push(reference.type_id);
+            data.references.push(reference.into());
+        }
+    }
     for (tag, offset) in [("Objective", 96), ("BonusObjective", 104)] {
         let entries = take_children(&mut children, tag);
         let list = binary.list(offset, entries.len(), 8)?;
         for (index, entry) in entries.into_iter().enumerate() {
-            binary.string(list + 8 * index, text_value(entry, path)?)?;
+            let value = super::string_element(entry, path)?;
+            binary.string(
+                list + 8 * index,
+                crate::compile::element_default(entry).unwrap_or(&value),
+            )?;
         }
     }
     let commanders = take_children(&mut children, "AICommander");
@@ -150,7 +163,7 @@ pub(super) fn campaign(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled>
             &mut binary,
             &mut data,
             list + 4 * index,
-            text_value(mission, path)?,
+            super::reference_value(mission, path)?,
             "MissionTemplate",
         )?;
     }
@@ -323,12 +336,7 @@ fn import(
     value: &str,
     asset_type: &str,
 ) -> io::Result<()> {
-    let id = asset_reference(value, asset_type, binary.path)?;
-    data.references.push(id.into());
-    data.reference_types.push(id.type_id);
-    binary.word(offset, data.references.len() as u32);
-    data.imports.push(offset as u32);
-    Ok(())
+    super::write_import(value, asset_type, offset, binary, data)
 }
 
 fn finish(mut binary: BinaryData<'_>, mut data: Marshaled) -> Marshaled {

@@ -183,7 +183,7 @@ pub(super) fn encode_variant_list<'a, 'input: 'a>(
             child.attribute("SpecialPowerTemplate").unwrap_or("")
         } else {
             validate_attributes(child, &[], path)?;
-            super::super::text_value(child, path)?
+            super::super::reference_value(child, path)?
         };
         let offset = first + index * 4;
         let ordinal = super::passive_area::reference(

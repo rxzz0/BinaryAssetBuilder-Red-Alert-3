@@ -1,8 +1,8 @@
 use super::binary::BinaryData;
 use super::fx_list::validate_leaf;
 use super::{
-    Marshaled, encode_words, finite_number, significant_children, text_value, validate_attributes,
-    write_import,
+    Marshaled, encode_words, finite_number, reference_value, significant_children,
+    validate_attributes, write_import,
 };
 use crate::compile::{SAGE_NS, invalid};
 use roxmltree::Node;
@@ -54,7 +54,7 @@ pub(super) fn list(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> {
             return Err(invalid(path, "expected a targeting Compare"));
         }
         write_import(
-            text_value(comparison, path)?,
+            reference_value(comparison, path)?,
             BASE,
             start + index * 4,
             &mut data,

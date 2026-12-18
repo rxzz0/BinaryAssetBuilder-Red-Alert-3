@@ -1,0 +1,47 @@
+<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+  <GameObject id="Base">
+    <Body><PropBody id="Hull"/></Body>
+    <ClientUpdates>
+      <BeaconClientUpdate id="Pulse" FramesBetweenRadarPulses="12345" RadarPulseDuration="6789"/>
+      <RadarMarkerClientUpdate id="Ping" TypeName="RadarName"/>
+      <LaserUpdate id="Light" ParticleSystemId="Start" TargetParticleSystemId="End" ParentFireBoneName="FireBone" ParentFireBoneOnTurret="true" LaserLifetime="1.25"/>
+    </ClientUpdates>
+  </GameObject>
+  <GameObject id="Child" inheritFrom="Base">
+    <ClientUpdates>
+      <BeaconClientUpdate id="Pulse" RadarPulseDuration="1"/>
+      <RadarMarkerClientUpdate id="Ping" TypeName="Other"/>
+      <LaserUpdate id="Light" ParticleSystemId="" LaserLifetime="0.5"/>
+    </ClientUpdates>
+  </GameObject>
+  <GameObject id="Defaults">
+    <Body><PropBody id="Hull"/></Body>
+    <ClientUpdates>
+      <BeaconClientUpdate id="Pulse"/>
+      <RadarMarkerClientUpdate id="Ping"/>
+      <LaserUpdate id="Light"/>
+    </ClientUpdates>
+  </GameObject>
+  <GameObject id="Anonymous">
+    <Body><PropBody id="Hull"/></Body>
+    <ClientUpdates>
+      <BeaconClientUpdate/>
+      <RadarMarkerClientUpdate TypeName=""/>
+      <LaserUpdate/>
+    </ClientUpdates>
+  </GameObject>
+  <GameObject id="Numbers" RefundValue="0x1f" MaxSimultaneousOfType="0x2a">
+    <Body><PropBody id="Hull"/></Body>
+    <ClientUpdates>
+      <LargeGroupAudioClientUpdate id="Keys" UnitWeight="0x1f" FramesBetweenUpdatesMin="0x10" FramesBetweenUpdatesVariation="0xA">
+        <Key/>
+        <Key>Test</Key>
+        <Key>One<!-- split -->Two</Key>
+      </LargeGroupAudioClientUpdate>
+      <LargeGroupAudioClientUpdate id="Overflow" UnitWeight="70000" FramesBetweenUpdatesMin="1.5s">
+        <Key>Test</Key>
+      </LargeGroupAudioClientUpdate>
+      <EvaAnnounceClientCreate id="Delay" DelayBeforeAnnouncementLogicFrames="150ms"/>
+    </ClientUpdates>
+  </GameObject>
+</AssetDeclaration>

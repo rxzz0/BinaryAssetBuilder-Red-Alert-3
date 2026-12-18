@@ -239,6 +239,14 @@ impl Compiler<'_> {
         let mut xml = String::new();
         result.write_xml(&mut xml, true);
         let document = Document::parse(&xml).map_err(|error| invalid(path, error))?;
+        if node.tag_name().name() == "GameObject"
+            && let Some(hashes) = self
+                .source_references
+                .as_deref_mut()
+                .and_then(|refs| refs.string_hashes.as_mut())
+        {
+            schema.collect_string_hashes(document.root_element(), "GameObject", path, hashes)?;
+        }
         self.compile_effective_asset(document.root_element(), path, source)
     }
 
@@ -460,6 +468,25 @@ enum Join {
     Remove,
 }
 
+impl Join {
+    fn parse(value: &str) -> Option<Self> {
+        let value = value.trim();
+        // EA accepts numeric enum values. Only overwrite and remove have
+        // special handling when the joiner finds a matching child.
+        match value.parse::<i32>() {
+            Ok(1) => Some(Self::Replace),
+            Ok(2) => Some(Self::Remove),
+            Ok(_) => Some(Self::Append),
+            Err(_) => match value.to_ascii_lowercase().as_str() {
+                "append" => Some(Self::Append),
+                "replace" | "overwrite" => Some(Self::Replace),
+                "remove" => Some(Self::Remove),
+                _ => None,
+            },
+        }
+    }
+}
+
 #[derive(Clone)]
 struct Element {
     name: String,
@@ -467,6 +494,7 @@ struct Element {
     children: Vec<Element>,
     text: String,
     action: Option<Join>,
+    foreign_removal: bool,
     top: bool,
     removed_child: bool,
 }
@@ -479,6 +507,7 @@ impl Element {
             children: Vec::new(),
             text: String::new(),
             action: None,
+            foreign_removal: false,
             top: false,
             removed_child: false,
         }
@@ -486,13 +515,20 @@ impl Element {
 
     fn read(node: Node<'_, '_>, path: &Path) -> io::Result<Self> {
         let name = node.tag_name().name();
-        if node.tag_name().namespace() != Some(SAGE_NS) {
-            return Err(invalid(
-                path,
-                format!("unexpected namespace on GameObject element {name}"),
-            ));
-        }
         let mut element = Self::new(name);
+        let removal = node.attribute((XAI_NS, "joinAction")).and_then(Join::parse)
+            == Some(Join::Remove);
+        if node.tag_name().namespace() != Some(SAGE_NS) {
+            // EA NodeJoiner selects a choice removal by ID before resolving
+            // the module type. An ordinary element still needs the SDK namespace.
+            if !removal {
+                return Err(invalid(
+                    path,
+                    format!("unexpected namespace on GameObject element {name}"),
+                ));
+            }
+            element.foreign_removal = true;
+        }
         let input = node.document().input_text();
         let range = node.range();
         let source = &input[range.clone()];
@@ -501,6 +537,16 @@ impl Element {
             .expect("parsed XML element name");
         let mut cursor = range.start + name_end;
         for attr in node.attributes() {
+            // EA selects the target by ID and validates the join directives,
+            // but never merges the removed element's payload.
+            if removal
+                && !matches!(
+                    (attr.namespace(), attr.name()),
+                    (None, "id") | (Some(XAI_NS), "joinAction" | "insertPosition")
+                )
+            {
+                continue;
+            }
             element.attributes.extend(
                 namespace_attributes(node, &input[cursor..attr.range().start])
                     .filter(|(name, _)| *name != "xmlns")
@@ -515,28 +561,17 @@ impl Element {
                     .attributes
                     .push(("xml:base".to_owned(), value.to_owned())),
                 (Some(XAI_NS), "joinAction") => {
-                    element.action = Some(match value.to_ascii_lowercase().as_str() {
-                        "append" => Join::Append,
-                        "replace" | "overwrite" | "override" => Join::Replace,
-                        "remove" => Join::Remove,
-                        _ => {
-                            return Err(invalid(
-                                path,
-                                format!("invalid {name} joinAction {value:?}"),
-                            ));
-                        }
-                    });
+                    element.action = Some(Join::parse(value).ok_or_else(|| {
+                        invalid(path, format!("invalid {name} joinAction {value:?}"))
+                    })?);
                 }
                 (Some(XAI_NS), "insertPosition") => {
-                    element.top = match value.to_ascii_lowercase().as_str() {
+                    element.top = match value.trim().to_ascii_lowercase().as_str() {
                         "top" => true,
                         "bottom" => false,
-                        _ => {
-                            return Err(invalid(
-                                path,
-                                format!("invalid {name} insertPosition {value:?}"),
-                            ));
-                        }
+                        number => number.parse::<i32>().map_err(|_| {
+                            invalid(path, format!("invalid {name} insertPosition {value:?}"))
+                        })? != 1,
                     };
                 }
                 _ => {
@@ -552,6 +587,9 @@ impl Element {
                 .filter(|(name, _)| *name != "xmlns")
                 .map(|(name, uri)| (name.to_owned(), uri.to_owned())),
         );
+        if element.action == Some(Join::Remove) {
+            return Ok(element);
+        }
         for child in node.children() {
             if child.is_element() {
                 element.children.push(Self::read(child, path)?);
@@ -588,7 +626,9 @@ impl Element {
         let shape = schema.shape(kind, path)?;
         if shape.is_module_choice() && shape.optional_choice() {
             self.children.retain(|child| {
-                if shape.children.iter().any(|field| field.name == child.name) {
+                if child.action == Some(Join::Remove)
+                    || shape.children.iter().any(|field| field.name == child.name)
+                {
                     return true;
                 }
                 crate::compile::warning(format_args!(
@@ -659,6 +699,15 @@ impl Element {
         path: &Path,
     ) -> io::Result<()> {
         let action = child.action.unwrap_or(action);
+        if child.foreign_removal && !shape.choice {
+            return Err(invalid(
+                path,
+                format!(
+                    "unexpected namespace on {} element {}",
+                    self.name, child.name
+                ),
+            ));
+        }
         let field = shape
             .children
             .iter()
@@ -696,6 +745,15 @@ impl Element {
             }
             self.children.remove(index);
             self.removed_child = true;
+        } else if action == Join::Remove {
+            let id = child.attribute("id").unwrap_or("<Unknown id>");
+            return Err(invalid(
+                path,
+                format!(
+                    "{}:{id} in {} attempts to remove non-existent node",
+                    child.name, self.name
+                ),
+            ));
         }
         let Some((position, field)) = field.filter(|_| action != Join::Remove) else {
             return Ok(());

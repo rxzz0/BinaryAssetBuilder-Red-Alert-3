@@ -192,12 +192,16 @@ pub(super) fn reference(
     references: &mut Vec<AssetReference>,
     reference_types: &mut Vec<u32>,
 ) -> io::Result<u32> {
+    if kind == "BaseAudioEventInfo" {
+        return super::audio_reference(value, path, references, reference_types);
+    }
     if value.trim().is_empty() {
         return Ok(0);
     }
     let plain = value.split_once('\\').map_or(value, |(name, _)| name);
     let id = asset_reference(plain, kind, path)?;
     references.push(id.into());
-    reference_types.push(id.type_id);
+    // EA hashes the declared field type even when the import names a subtype.
+    reference_types.push(crate::hash::fast_hash(kind.as_bytes()));
     Ok(references.len() as u32)
 }

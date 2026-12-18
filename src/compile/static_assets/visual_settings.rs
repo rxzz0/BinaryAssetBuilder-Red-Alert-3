@@ -3,11 +3,10 @@ use super::fx_list::{boolean, validate_leaf, vector};
 use super::global_ui::enum_value;
 use super::subsystem_settings::subsystem;
 use super::{
-    Marshaled, asset_reference, color4, finite_number, sage_int, sage_uint, significant_children,
+    Marshaled, color4, finite_number, sage_int, sage_uint, significant_children,
     validate_attributes, write_import,
 };
 use crate::compile::{SAGE_NS, invalid, required};
-use crate::hash::fast_hash;
 use roxmltree::Node;
 use std::{io, path::Path};
 
@@ -194,13 +193,18 @@ pub(super) fn auto_particles(node: Node<'_, '_>, path: &Path) -> io::Result<Mars
             path,
         )?;
         let offset = 12 + index * 16;
-        data.string(offset, required(particle, "ParticlePrefix", path)?)?;
-        let target = required(particle, "ParticleSystemId", path)?;
-        let id = asset_reference(target, "FXParticleSystemTemplate", path)?;
-        data.word(offset + 8, id.instance_id);
-        result
-            .reference_types
-            .push(fast_hash(b"FXParticleSystemTemplate"));
+        data.string(
+            offset,
+            super::string_attribute(particle, "ParticlePrefix", path)?,
+        )?;
+        let target = super::required_reference(particle, "ParticleSystemId", path)?;
+        let id = super::weak_reference_id(
+            target,
+            "FXParticleSystemTemplate",
+            path,
+            &mut result.reference_types,
+        )?;
+        data.word(offset + 8, id);
         let max = required(particle, "ParticleMax", path)?;
         data.word(offset + 12, sage_int(max, "ParticleMax", path)?);
     }

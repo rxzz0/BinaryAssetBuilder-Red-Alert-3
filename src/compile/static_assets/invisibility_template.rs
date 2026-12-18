@@ -3,11 +3,10 @@ use super::binary::BinaryData;
 use super::game_object::{write_model_conditions, write_status_flags};
 use super::global_ui::enum_value;
 use super::{
-    Marshaled, asset_reference, sage_time, sage_uint, significant_children, text_value,
-    validate_attributes, write_import,
+    Marshaled, reference_value, sage_time, sage_uint, significant_children, validate_attributes,
+    write_import,
 };
 use crate::compile::{SAGE_NS, invalid};
-use crate::hash::fast_hash;
 use roxmltree::Node;
 use std::{io, path::Path};
 
@@ -104,9 +103,13 @@ pub(super) fn compile(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> 
         if !upgrade.has_tag_name((SAGE_NS, "IgnoreTreeCheckUpgrade")) {
             return Err(invalid(path, "expected an IgnoreTreeCheckUpgrade"));
         }
-        let id = asset_reference(text_value(upgrade, path)?, "UpgradeTemplate", path)?;
-        data.word(start + index * 4, id.instance_id);
-        result.reference_types.push(fast_hash(b"UpgradeTemplate"));
+        let id = super::weak_reference_id(
+            reference_value(upgrade, path)?,
+            "UpgradeTemplate",
+            path,
+            &mut result.reference_types,
+        )?;
+        data.word(start + index * 4, id);
     }
     Ok(data.finish(result))
 }

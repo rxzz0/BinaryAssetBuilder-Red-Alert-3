@@ -1,6 +1,6 @@
 use super::{
     Marshaled, Node, Path, SAGE_NS, asset_reference, encode_words, fast_hash, has_content, invalid,
-    io, production_queue_type, required, required_element, significant_children, text_value,
+    io, production_queue_type, reference_value, required, required_element, significant_children,
     validate_attributes,
 };
 
@@ -9,8 +9,7 @@ const KEY: &str = "MappableKey";
 
 pub(super) fn mappable_key(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> {
     validate_attributes(node, &["id", "KeyDef"], path)?;
-    let key = required(node, "KeyDef", path)?;
-    string_asset(node, path, &[0, key.len() as u32, 12], key, 8)
+    string_asset(node, path, &[0, 0, 0], "KeyDef", 4)
 }
 
 pub(super) fn slot(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> {
@@ -31,15 +30,12 @@ pub(super) fn slot(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> {
     )?;
     let group = enum_value(node.attribute("Group").unwrap_or("Misc"), GROUPS, path)?;
     let index = int_attribute(node, "Index", "-1", path)?;
-    let name = required(node, "Name", path)?;
-    let version = int_attribute(node, "VersionAdded", "1", path)?;
-    string_asset(
-        node,
+    let version = super::sage_int(
+        node.attribute("VersionAdded").unwrap_or("1"),
+        "VersionAdded",
         path,
-        &[0, group, index, name.len() as u32, 24, version],
-        name,
-        16,
-    )
+    )?;
+    string_asset(node, path, &[0, group, index, 0, 0, version], "Name", 12)
 }
 
 pub(super) fn tactical(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> {
@@ -48,7 +44,6 @@ pub(super) fn tactical(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled>
     let mut words = vec![0; 6];
     if let Some(value) = node.attribute("SelectionRefinementPageSlot") {
         words[1] = import(&mut data, value, SLOT, 4, path)?;
-        data.reference_types.push(fast_hash(SLOT.as_bytes()));
     }
     let mut children = significant_children(node).peekable();
     while let Some(page) = children.next_if(|child| child.has_tag_name((SAGE_NS, "BuildQueuePage")))
@@ -60,10 +55,7 @@ pub(super) fn tactical(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled>
         let queue = production_queue_type(required(page, "QueueType", path)?, "QueueType", path)?;
         words.push(queue);
         let slot = match page.attribute("Slot") {
-            Some(value) => {
-                data.reference_types.push(fast_hash(SLOT.as_bytes()));
-                import(&mut data, value, SLOT, words.len() as u32 * 4, path)?
-            }
+            Some(value) => import(&mut data, value, SLOT, words.len() as u32 * 4, path)?,
             None => 0,
         };
         words.push(slot);
@@ -78,8 +70,8 @@ pub(super) fn tactical(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled>
         if !button.has_tag_name((SAGE_NS, "ButtonSlot")) {
             return Err(invalid(path, "expected ButtonSlot element"));
         }
-        let value = text_value(button, path)?;
-        data.reference_types.push(fast_hash(SLOT.as_bytes()));
+        let value = reference_value(button, path)?;
+
         words.push(import(
             &mut data,
             value,
@@ -104,7 +96,7 @@ pub(super) fn general(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> 
     for attribute in node.attributes() {
         if let Some(index) = FIELDS.iter().position(|name| *name == attribute.name()) {
             let word = index + 1;
-            data.reference_types.push(fast_hash(SLOT.as_bytes()));
+
             words[word] = import(&mut data, attribute.value(), SLOT, word as u32 * 4, path)?;
         }
     }
@@ -126,8 +118,8 @@ pub(super) fn map(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> {
             return Err(invalid(path, "expected an empty HotKey element"));
         }
         validate_attributes(hotkey, &["Slot", "Key", "Modifiers"], path)?;
-        required(hotkey, "Slot", path)?;
-        required(hotkey, "Key", path)?;
+        super::required_reference(hotkey, "Slot", path)?;
+        super::required_reference(hotkey, "Key", path)?;
         let start = words.len();
         words.extend([0, 0]);
         for attribute in hotkey.attributes() {
@@ -136,7 +128,7 @@ pub(super) fn map(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> {
                 "Key" => (start + 1, KEY),
                 _ => continue,
             };
-            data.reference_types.push(fast_hash(target.as_bytes()));
+
             words[offset] = import(
                 &mut data,
                 attribute.value(),
@@ -170,6 +162,10 @@ fn import(
     offset: u32,
     path: &Path,
 ) -> io::Result<u32> {
+    if value.is_empty() {
+        return Ok(0);
+    }
+    data.reference_types.push(fast_hash(target.as_bytes()));
     data.references
         .push(asset_reference(value, target, path)?.into());
     data.imports.push(offset);
@@ -191,20 +187,19 @@ fn string_asset(
     node: Node<'_, '_>,
     path: &Path,
     header: &[u32],
-    text: &str,
-    relocation: u32,
+    field: &str,
+    offset: usize,
 ) -> io::Result<Marshaled> {
     if has_content(node) {
         return Err(invalid(path, "unexpected content in hotkey asset"));
     }
-    let mut payload = encode_words(header.iter().copied());
-    payload.extend_from_slice(text.as_bytes());
-    payload.resize((payload.len() + 1).next_multiple_of(4), 0);
-    Ok(Marshaled {
-        payload,
-        relocations: vec![relocation, u32::MAX],
-        ..Marshaled::default()
-    })
+    let mut data = super::binary::BinaryData {
+        payload: encode_words(header.iter().copied()),
+        relocations: Vec::new(),
+        path,
+    };
+    data.string(offset, super::string_attribute(node, field, path)?)?;
+    Ok(data.finish(Marshaled::default()))
 }
 
 fn int_attribute(node: Node<'_, '_>, name: &str, default: &str, path: &Path) -> io::Result<u32> {

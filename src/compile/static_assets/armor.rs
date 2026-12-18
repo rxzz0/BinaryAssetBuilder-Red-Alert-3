@@ -1,7 +1,7 @@
 use super::binary::BinaryData;
 use super::tokenized::{self, Entry, FLOAT_TYPE, Table, Target};
 use super::{Marshaled, fast_hash, percentage, significant_children, validate_attributes};
-use crate::compile::{SAGE_NS, has_content, invalid, required};
+use crate::compile::{SAGE_NS, has_content, invalid};
 use roxmltree::{Document, Node};
 use std::io;
 use std::path::Path;
@@ -37,15 +37,18 @@ pub(super) fn compile(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> 
             return Err(invalid(path, "expected ArmorTemplate Armor entry"));
         }
         validate_attributes(item, &["Damage", "Percent"], path)?;
-        let damage = required(item, "Damage", path)?;
-        let index_value = damage_types()
-            .iter()
-            .position(|value| value == damage)
-            .ok_or_else(|| invalid(path, format!("unknown armor damage type {damage:?}")))?;
-        let percent = required(item, "Percent", path)?;
+        // EA leaves absent fields zeroed, but still emits both field tokens.
         let offset = start + index * 8;
-        data.word(offset, index_value as u32);
-        data.word(offset + 4, percentage(percent, "Percent", path)?.to_bits());
+        if let Some(damage) = item.attribute("Damage") {
+            let index_value = damage_types()
+                .iter()
+                .position(|value| value == damage)
+                .ok_or_else(|| invalid(path, format!("unknown armor damage type {damage:?}")))?;
+            data.word(offset, index_value as u32);
+        }
+        if let Some(percent) = item.attribute("Percent") {
+            data.word(offset + 4, percentage(percent, "Percent", path)?.to_bits());
+        }
         tokens.push((
             0,
             Target::Table(Table::record(vec![

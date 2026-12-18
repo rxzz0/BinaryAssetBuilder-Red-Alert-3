@@ -1,7 +1,7 @@
 use super::binary::BinaryData;
 use super::fx_list::validate_leaf;
 use super::{
-    Marshaled, finite_number, required_element, significant_children, text_value,
+    Marshaled, finite_number, reference_value, required_element, significant_children,
     validate_attributes, write_import,
 };
 use crate::compile::{SAGE_NS, invalid, required};
@@ -58,7 +58,7 @@ pub(super) fn compile(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> 
     };
     let mut out = Marshaled::default();
     write_import(
-        required(node, "LogicCommand", path)?,
+        super::required_reference(node, "LogicCommand", path)?,
         "LogicCommand",
         4,
         &mut data,
@@ -76,7 +76,7 @@ pub(super) fn compile(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> 
         _ => {
             validate_leaf(variant, &["StateData"], path)?;
             write_import(
-                required(variant, "StateData", path)?,
+                super::required_reference(variant, "StateData", path)?,
                 STATE_KIND,
                 start + 4,
                 &mut data,
@@ -120,7 +120,7 @@ fn targeted(
     out: &mut Marshaled,
 ) -> io::Result<()> {
     validate_attributes(node, &TARGET_ATTRIBUTES, data.path)?;
-    required(node, "StateData", data.path)?;
+    super::required_reference(node, "StateData", data.path)?;
     for attr in node.attributes() {
         write_target_reference(attr, start, data, out)?;
     }
@@ -178,7 +178,7 @@ pub(super) fn finish_targeted(
     for &(name, kind, offset) in extra_refs {
         let mut refs = Vec::new();
         while let Some(child) = children.next_if(|child| child.has_tag_name((SAGE_NS, name))) {
-            refs.push(text_value(child, path)?);
+            refs.push(reference_value(child, path)?);
         }
         write_refs(&refs, kind, start + offset, data, out)?;
     }
@@ -212,7 +212,7 @@ fn toggle(
             if !child.has_tag_name((SAGE_NS, "StateData")) {
                 return Err(invalid(data.path, "expected ToggleSpecialPower StateData"));
             }
-            text_value(child, data.path)
+            reference_value(child, data.path)
         })
         .collect::<io::Result<Vec<_>>>()?;
     if refs.is_empty() {

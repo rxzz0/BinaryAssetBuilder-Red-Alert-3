@@ -193,7 +193,7 @@ pub(super) fn validate_dds(bytes: &[u8]) -> Result<(), &'static str> {
     const CUBEMAP_FACES: u32 = 0xfc00;
     const VOLUME: u32 = 0x0020_0000;
 
-    let (header, pixels) = bytes
+    let (header, mut pixels) = bytes
         .split_first_chunk::<128>()
         .ok_or("truncated DDS header")?;
     let word = |index| u32::from_le_bytes(header.as_chunks::<4>().0[index]);
@@ -221,28 +221,49 @@ pub(super) fn validate_dds(bytes: &[u8]) -> Result<(), &'static str> {
     if levels > full_mips {
         return Err("unsupported DDS mipmap layout");
     }
-    let level_size = |w: u32, h: u32| -> Result<u64, &'static str> {
-        if word(20) & 4 != 0 {
-            let block_size = match &word(21).to_le_bytes() {
-                b"DXT1" => 8,
-                b"DXT3" | b"DXT5" => 16,
+    let (block_edge, block_bytes) = if word(20) & 4 != 0 {
+        match word(21) {
+            // Legacy Direct3D floating-point formats use numeric FourCCs.
+            111 => (1, 2),       // R16F
+            112 | 114 => (1, 4), // G16R16F, R32F
+            113 | 115 => (1, 8), // A16B16G16R16F, G32R32F
+            116 => (1, 16),      // A32B32G32R32F
+            code => match &code.to_le_bytes() {
+                b"DXT1" => (4, 8),
+                b"DXT2" | b"DXT3" | b"DXT4" | b"DXT5" | b"ATI2" => (4, 16),
+                b"DX10" => {
+                    let (extension, data) = pixels
+                        .split_first_chunk::<20>()
+                        .ok_or("truncated DDS DX10 header")?;
+                    let field = |index| u32::from_le_bytes(extension.as_chunks::<4>().0[index]);
+                    if !matches!(field(0), 98 | 99) {
+                        return Err("unsupported DDS DX10 format");
+                    }
+                    // This is the single 2D BC7 layout verified with EA.
+                    if field(1) != 3 || field(2) & 4 != 0 || field(3) != 1 || caps != 0 {
+                        return Err("unsupported DDS DX10 surface layout");
+                    }
+                    pixels = data;
+                    (4, 16)
+                }
                 _ => return Err("unsupported DDS compression"),
-            };
-            Ok(u64::from(w.div_ceil(4)) * u64::from(h.div_ceil(4)) * block_size)
-        } else {
-            let pixel_bytes = match word(22) {
-                16 => 2,
-                24 => 3,
-                32 => 4,
-                _ => return Err("unsupported DDS pixel size"),
-            };
-            Ok(u64::from(w) * u64::from(h) * pixel_bytes)
+            },
         }
+    } else {
+        let pixel_bytes = match word(22) {
+            8 if word(20) & 0x0002_0000 != 0 => 1, // L8
+            16 => 2,
+            24 => 3,
+            32 => 4,
+            _ => return Err("unsupported DDS pixel size"),
+        };
+        (1, pixel_bytes)
     };
     let mut size = 0;
     for i in 0..levels {
-        size +=
-            level_size((width >> i).max(1), (height >> i).max(1))? * u64::from((depth >> i).max(1));
+        let w = (width >> i).max(1).div_ceil(block_edge);
+        let h = (height >> i).max(1).div_ceil(block_edge);
+        size += u64::from(w) * u64::from(h) * block_bytes * u64::from((depth >> i).max(1));
     }
     if (pixels.len() as u64) < size * u64::from(faces) {
         return Err("truncated DDS pixel data");
@@ -844,6 +865,54 @@ mod tests {
             let mut dds: Vec<_> = header.into_iter().flat_map(u32::to_le_bytes).collect();
             dds.resize(128 + blocks * 16, 0);
             assert_eq!(validate_dds(&dds), Ok(()));
+            dds.pop();
+            assert_eq!(validate_dds(&dds), Err("truncated DDS pixel data"));
+        }
+    }
+
+    #[test]
+    fn dds_checks_legacy_float_mip_levels_by_pixel() {
+        let mut header = [0u32; 32];
+        header[0] = u32::from_le_bytes(*b"DDS ");
+        header[1] = 124;
+        header[3] = 4;
+        header[4] = 8;
+        header[7] = 4;
+        header[19] = 32;
+        header[20] = 4;
+        for (code, pixel_bytes) in [(111, 2), (112, 4), (113, 8), (114, 4), (115, 8), (116, 16)] {
+            header[21] = code;
+            let mut dds: Vec<_> = header.into_iter().flat_map(u32::to_le_bytes).collect();
+            dds.resize(128 + (32 + 8 + 2 + 1) * pixel_bytes, 0);
+            assert_eq!(validate_dds(&dds), Ok(()), "FourCC {code}");
+            dds.pop();
+            assert_eq!(
+                validate_dds(&dds),
+                Err("truncated DDS pixel data"),
+                "FourCC {code}"
+            );
+        }
+    }
+
+    #[test]
+    fn dds_validates_additional_prebuilt_texture_formats() {
+        let mut header = [0u32; 32];
+        header[0] = u32::from_le_bytes(*b"DDS ");
+        header[1] = 124;
+        header[3] = 4;
+        header[4] = 4;
+        header[19] = 32;
+        for format in [*b"DXT2", *b"DXT4", *b"ATI2", *b"DX10", [0; 4]] {
+            header[20] = if format == [0; 4] { 0x0002_0000 } else { 4 };
+            header[21] = u32::from_le_bytes(format);
+            header[22] = if format == [0; 4] { 8 } else { 0 };
+            let mut dds: Vec<_> = header.into_iter().flat_map(u32::to_le_bytes).collect();
+            if &format == b"DX10" {
+                assert_eq!(validate_dds(&dds), Err("truncated DDS DX10 header"));
+                dds.extend([98u32, 3, 0, 1, 0].into_iter().flat_map(u32::to_le_bytes));
+            }
+            dds.extend([0; 16]);
+            assert_eq!(validate_dds(&dds), Ok(()), "{format:?}");
             dds.pop();
             assert_eq!(validate_dds(&dds), Err("truncated DDS pixel data"));
         }

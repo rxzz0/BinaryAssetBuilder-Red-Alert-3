@@ -52,7 +52,7 @@ pub(super) fn game_object(node: Node<'_, '_>, path: &Path) -> io::Result<Marshal
                 modules = Some(child);
             }
             "TextureCollection" if child.has_tag_name((SAGE_NS, "TextureCollection")) => {
-                textures.push(text_value(child, path)?);
+                textures.push(super::reference_value(child, path)?);
             }
             _ => return Err(invalid(path, "unexpected TestGameObject content")),
         }

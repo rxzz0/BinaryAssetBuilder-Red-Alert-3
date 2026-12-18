@@ -184,10 +184,7 @@ fn encode_update(
     let start = data.allocate(pointer, size)?;
     data.word(start, kind);
     data.word(start + 4, hash_name(required(node, "id", data.path)?));
-    if let Some(text) = node
-        .attribute("AttackPriority")
-        .filter(|text| !text.is_empty())
-    {
+    if let Some(text) = node.attribute("AttackPriority") {
         data.string(start + 8, text)?;
     }
     let acquire = flags(

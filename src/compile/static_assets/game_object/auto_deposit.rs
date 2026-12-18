@@ -1,13 +1,12 @@
 use super::super::ai_strategic::{enum_index, flags};
 use super::super::binary::BinaryData;
-use super::super::fx_list::validate_leaf;
 use super::super::tokenized::{Entry, Table, Target};
 use super::super::{
-    money_transaction_categories, sage_time, sage_uint, significant_children, validate_attributes,
+    money_transaction_categories, sage_time, significant_children, validate_attributes,
 };
 use super::behaviors_basic::module_base;
 use super::draws::{boolean, fields};
-use crate::compile::{SAGE_NS, invalid, required};
+use crate::compile::{SAGE_NS, invalid};
 use roxmltree::Node;
 use std::io;
 
@@ -84,16 +83,12 @@ pub(super) fn encode(
         let first = data.list(count, nodes.len(), 8)?;
         let mut items = Vec::with_capacity(nodes.len());
         for (index, child) in nodes.into_iter().enumerate() {
-            validate_leaf(child, &["Account", "Amount"], path)?;
             let offset = first + index * 8;
-            let transaction = [("Account", offset), ("Amount", offset + 4)]
-                .into_iter()
-                .map(|(field, offset)| {
-                    let value = sage_uint(required(child, field, path)?, field, path)?;
-                    data.word(offset, value);
-                    Ok(Entry::named(field, 0x7631_77a4, Target::Data(offset)))
-                })
-                .collect::<io::Result<_>>()?;
+            data.money_transaction(offset, child)?;
+            let transaction = vec![
+                Entry::named("Account", 0x7631_77a4, Target::Data(offset)),
+                Entry::named("Amount", 0x7631_77a4, Target::Data(offset + 4)),
+            ];
             items.push((0, Target::Table(Table::record(transaction))));
         }
         entries.push(Entry::named(

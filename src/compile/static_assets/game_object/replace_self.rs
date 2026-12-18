@@ -1,8 +1,8 @@
 use super::super::binary::BinaryData;
 use super::super::tokenized::{Entry, Table, Target};
 use super::super::{
-    AssetReference, asset_reference, finite_number, hash_name, sage_time, significant_children,
-    validate_attributes,
+    AssetReference, asset_reference, finite_number, poid_attribute, sage_time,
+    significant_children, validate_attributes,
 };
 use super::behaviors_basic::{base, module_base};
 use super::draws::{boolean, model_condition_index, write_model_conditions};
@@ -489,6 +489,36 @@ pub(super) fn encode(
             Ok(Entry::named(NAME, 0xe46e_a3b2, target))
         })
         .transpose()?;
+    let toggle_states = if kind == TOGGLE {
+        let states: Vec<_> = children.by_ref().collect();
+        if states.is_empty() {
+            return Err(invalid(path, "expected ToggleState"));
+        }
+        let first = data.list(start + 0xf0, states.len(), 0x118)?;
+        let mut items = Vec::with_capacity(states.len());
+        for (index, state) in states.into_iter().enumerate() {
+            if !state.has_tag_name((SAGE_NS, "ToggleState")) {
+                return Err(invalid(path, "expected ToggleState"));
+            }
+            items.push((
+                0,
+                Target::Table(toggle_state(
+                    state,
+                    first + index * 0x118,
+                    data,
+                    references,
+                    reference_types,
+                )?),
+            ));
+        }
+        Some(Entry::named(
+            "ToggleState",
+            0xfc29_4b1d,
+            Target::Table(Table::array(start + 0xf0, items)),
+        ))
+    } else {
+        None
+    };
     // These variants allocate their own pointer fields before inherited data.
     let ordered_fields = if matches!(kind, beam_special_ability::KIND | GIVE_OR_RESTORE) {
         variant.iter().chain(FIELDS).chain(extension)
@@ -532,7 +562,7 @@ pub(super) fn encode(
                         .map_err(|_| invalid(path, format!("invalid {name}")))?,
                     "real" => finite_number(value, name, path)?.to_bits(),
                     "time" => sage_time(value, name, path)?.to_bits(),
-                    "poid" => hash_name(required(node, name, path)?),
+                    "poid" => poid_attribute(node, name, path)?,
                     "options" => options(value, path)?,
                     "conditions" => flags(value, &["MOUNTED", "WEAPON_TOGGLE", "MOVING"], path)?,
                     "disabled" => flags(value, super::production::DISABLED, path)?,
@@ -604,37 +634,9 @@ pub(super) fn encode(
         .or(radar_filters)
         .or(acceptance)
         .or(replacement_nuggets)
+        .or(toggle_states)
     {
         entries.push(derived_child);
-        return Ok((kind, Table::record(entries)));
-    }
-    if kind == TOGGLE {
-        let states: Vec<_> = children.collect();
-        if states.is_empty() {
-            return Err(invalid(path, "expected ToggleState"));
-        }
-        let first = data.list(start + 0xf0, states.len(), 0x118)?;
-        let mut items = Vec::with_capacity(states.len());
-        for (index, state) in states.into_iter().enumerate() {
-            if !state.has_tag_name((SAGE_NS, "ToggleState")) {
-                return Err(invalid(path, "expected ToggleState"));
-            }
-            items.push((
-                0,
-                Target::Table(toggle_state(
-                    state,
-                    first + index * 0x118,
-                    data,
-                    references,
-                    reference_types,
-                )?),
-            ));
-        }
-        entries.push(Entry::named(
-            "ToggleState",
-            0xfc29_4b1d,
-            Target::Table(Table::array(start + 0xf0, items)),
-        ));
         return Ok((kind, Table::record(entries)));
     }
     if kind == ACTIVATE_MODULE {
@@ -1183,7 +1185,7 @@ fn toggle_ai(
         let weapon_start = data.allocate(start + 0x8c, 0x1c)?;
         super::super::ai_command::write_weapon_fields(weapon, weapon_start, data)?;
         write_reference(
-            required(weapon, "Weapon", path)?,
+            super::super::required_reference(weapon, "Weapon", path)?,
             "WeaponTemplate",
             weapon_start,
             data,

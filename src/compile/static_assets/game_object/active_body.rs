@@ -47,6 +47,11 @@ pub(super) fn encode(node: Node<'_, '_>, kind: u32, path: &Path) -> io::Result<[
         "DodgePercent",
         "EnteringDamagedTransitionTime",
         "EnteringReallyDamagedTransitionTime",
+        "GrabObject",
+        "HealingBuffFX",
+        "DamagedAttributeModifier",
+        "ReallyDamagedAttributeModifier",
+        "BurningDeathFX",
         "CheerRadius",
         "RemoveUpgradesOnDeath",
         "BurningDeathBehavior",
@@ -99,37 +104,66 @@ pub(super) fn encode(node: Node<'_, '_>, kind: u32, path: &Path) -> io::Result<[
     Ok(body)
 }
 
+pub(super) fn write_attributes(
+    node: Node<'_, '_>,
+    start: usize,
+    data: &mut BinaryData<'_>,
+    references: &mut Vec<AssetReference>,
+    reference_types: &mut Vec<u32>,
+) -> io::Result<Target> {
+    let mut armor = Target::Null;
+    // EA numbers the inherited fields and shield fields together in XML order.
+    for attr in node.attributes() {
+        let (offset, kind) = match attr.name() {
+            "HealingBuffFX" => (0x2c, "FXList"),
+            "DamagedAttributeModifier" => (0x30, "AttributeModifier"),
+            "ReallyDamagedAttributeModifier" => (0x34, "AttributeModifier"),
+            "BurningDeathFX" => (0x3c, "FXList"),
+            "ShieldArmor" => {
+                let ordinal = super::passive_area::reference(
+                    attr.value(),
+                    "ArmorTemplate",
+                    data.path,
+                    references,
+                    reference_types,
+                )?;
+                // EA allocates the derived pointer before inherited strings and
+                // lists. An explicit empty reference still owns a zero slot.
+                let offset = data.allocate(start + 0x60, 4)?;
+                data.word(offset, ordinal);
+                armor = Target::Data(offset);
+                continue;
+            }
+            name => {
+                let Some(i) = SHIELD_FX.iter().position(|field| *field == name) else {
+                    continue;
+                };
+                (SIZE + i * 4, "FXList")
+            }
+        };
+        let ordinal = super::passive_area::reference(
+            attr.value(),
+            kind,
+            data.path,
+            references,
+            reference_types,
+        )?;
+        data.word(start + offset, ordinal);
+    }
+    if let Some(value) = node.attribute("GrabObject") {
+        data.string(start + 0x24, value)?;
+    }
+    Ok(armor)
+}
+
 pub(super) fn shield(
     node: Node<'_, '_>,
     start: usize,
     inherited: Table,
     data: &mut BinaryData<'_>,
-    references: &mut Vec<AssetReference>,
-    reference_types: &mut Vec<u32>,
+    armor_target: Target,
 ) -> io::Result<Table> {
     let path = data.path;
-    let mut armor = 0;
-    for attribute in node.attributes() {
-        if let Some(index) = SHIELD_FX.iter().position(|name| *name == attribute.name()) {
-            let reference = super::passive_area::reference(
-                attribute.value(),
-                "FXList",
-                path,
-                references,
-                reference_types,
-            )?;
-            data.word(start + SIZE + index * 4, reference);
-        } else if attribute.name() == "ShieldArmor" {
-            armor = super::passive_area::reference(
-                attribute.value(),
-                "ArmorTemplate",
-                path,
-                references,
-                reference_types,
-            )?;
-        }
-    }
-
     let mut entries = vec![super::behaviors_basic::base(KIND, inherited)];
     entries.extend(SHIELD_FX.into_iter().enumerate().map(|(index, name)| {
         Entry::named(name, 0x0d1c_8e83, Target::Data(start + SIZE + index * 4))
@@ -149,13 +183,6 @@ pub(super) fn shield(
         0x6458_64f3,
         Target::Data(amount),
     ));
-    let armor_target = if armor == 0 {
-        Target::Null
-    } else {
-        let offset = data.allocate(start + 0x60, 4)?;
-        data.word(offset, armor);
-        Target::Data(offset)
-    };
     entries.push(Entry::named("ShieldArmor", 0x34e9_127b, armor_target));
     let recharge = start + 0x64;
     data.word(

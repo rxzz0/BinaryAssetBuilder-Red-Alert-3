@@ -1,0 +1,23 @@
+<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+  <PlayerTech id="techhex" TechPointsRequired="0x10"/>
+  <PlayerTechRank id="rankzero" TechPointsGranted="0.0"/>
+  <PlayerTech id="longnum" TechPointsRequired="4294967296"/>
+  <VideoEventList id="title"><EventList><TitleCard DisplayTime="2s"><TextInstance TextId="GUI:Title" Font="Arial" PointSize="18"><TextColor r="1" g="1" b="1"/></TextInstance></TitleCard></EventList></VideoEventList>
+  <Video id="comment" Filename="intro" Comment="Caf&#233;"/>
+  <Video id="filename" Filename="caf&#233;.vp6"/>
+  <GameObject id="hexobj" BountyValue="0x00000010" CampnessValue="0x5"><Body><PropBody id="Body"/></Body></GameObject>
+  <LogicCommandSet id="commenttext"><Cmd>First<!-- spacer -->Second</Cmd></LogicCommandSet>
+  <AudioEvent id="audiohex" Limit="0x00000010"><Sound>Sample</Sound></AudioEvent>
+  <WeaponTemplate id="weaponhex" ClipSize="0x00000010"/>
+  <LogicCommand id="aihex"><AISpecialPowerInfo Heuristic="TOGGLE" Manager="TACTIC" MinEnemiesNearby="0x00000010"/></LogicCommand>
+  <GameObject id="bounty" BountyValue="0x00000010"><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="camp" CampnessValue="0x5"><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="energy" EnergyProduction="0xFFFFFFFF"><Body><PropBody id="Body"/></Body></GameObject>
+  <PlayerTechRank id="hexrank" ExperiencePointsToNextRank="0x10"/>
+  <GameObject id="objzero" VoiceAttackChargeTimeout="0.0"><Body><PropBody id="Body"/></Body></GameObject>
+  <WeaponTemplate id="boolweapon" ContactWeapon="1" BombardType="True"/>
+  <VideoEventList id="many"><EventList><TitleCard DisplayTime="1250ms"><FadeIn FrameCount="12"><StartColor/><EndColor r="1"/></FadeIn><TextInstance TextId="One Two" XOffset="7.5" YOffset="11" Font="Verdana" PointSize="17" Justification="CENTER"><TextColor r="0.5" g="1"/></TextInstance><TextInstance TextId="Three" Font="Courier" PointSize="12" Justification="RIGHT"><TextColor b="1"/></TextInstance></TitleCard><Movie MovieAsset="Movie1"><FadeIn FrameCount="20"><StartColor/><EndColor r="1"/></FadeIn></Movie><TitleCard DisplayTime="2s"><TextInstance TextId="GUI:Title" Font="Arial" PointSize="18"><TextColor r="1" g="1" b="1"/></TextInstance></TitleCard></EventList></VideoEventList>
+  <UpgradeTemplate id="UpgradeFlag" WaypointQueueable="True"/>
+  <GameObject id="Nested" Description="0xFFFFFFFF"><Body><ActiveBody id="Body" MaxHealth="100" RemoveUpgradesOnDeath="True" /></Body></GameObject>
+  <AttributeModifier id="Stack" StackingLimit="0x3"/>
+</AssetDeclaration>

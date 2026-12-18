@@ -1,0 +1,59 @@
+<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+  <GameObject id="Active">
+    <Body>
+      <ActiveBody id="Body" GrabObject="MyObject" BurningDeathFX="FXList:Power"
+          HealingBuffFX="Heal" DamagedAttributeModifier="AttributeModifier:Light"
+          ReallyDamagedAttributeModifier="Heavy">
+        <DamageRangeModifier Min="10%" Max="60%" AttributeModifier="Range"/>
+      </ActiveBody>
+    </Body>
+  </GameObject>
+  <GameObject id="InheritedActive" inheritFrom="Active">
+    <Body><ActiveBody id="Body" HealingBuffFX="" GrabObject="Other" /></Body>
+  </GameObject>
+  <GameObject id="MixedShield">
+    <Body><ShieldBody id="Body" BurningDeathFX="Death" ShieldEnabledFX="Started"
+        HealingBuffFX="Health" ShieldArmor="Armor" /></Body>
+  </GameObject>
+  <GameObject id="InheritedShield" inheritFrom="MixedShield">
+    <Body><ShieldBody id="Body" ShieldEnabledFX="" ShieldTakeDamageFX="Hit" /></Body>
+  </GameObject>
+  <GameObject id="Bridge">
+    <Behaviors>
+      <BridgeBuilder id="Module" GateHouse="House" CenterPiece="Center" EndCap="Left"
+          EndCapLen="1" CenterPieceLen="1" Width="1" EndCap2="GameObject:Right"
+          CenterPieceB="GameObject:Second" CenterPieceBLen="3" GateHouse2="GameObject:Far"/>
+    </Behaviors>
+    <Body><PropBody id="Body"/></Body>
+  </GameObject>
+  <GameObject id="InheritedBridge" inheritFrom="Bridge">
+    <Behaviors><BridgeBuilder id="Module" GateHouse2="" /></Behaviors>
+  </GameObject>
+  <GameObject id="Detector">
+    <Behaviors>
+      <StealthDetectorUpdate id="Detector" PingSound="AudioEvent:Ping" RequiredUpgrade="Unlock"
+          IRGridParticleSys="Grid" LoudPingSound="AudioEvent:Loud" IRBeaconParticleSys="Beacon"/>
+    </Behaviors>
+    <Body><PropBody id="Body"/></Body>
+  </GameObject>
+  <GameObject id="InheritedDetector" inheritFrom="Detector">
+    <Behaviors><StealthDetectorUpdate id="Detector" RequiredUpgrade="" /></Behaviors>
+  </GameObject>
+  <GameObject id="Infiltrator">
+    <Behaviors>
+      <InfiltratorContain id="Module" CanEnterFilter="Enter" UnitFilter="Unit" StructureFilter="Structure"
+          EvaEventForInfiltratingPlayer="Attack" EvaEventForInfiltratedPlayer="Defense" FXForInfiltrate="Effect" />
+    </Behaviors>
+    <Body><PropBody id="Body"/></Body>
+  </GameObject>
+  <GameObject id="DerivedInfiltrator" inheritFrom="Infiltrator">
+    <Behaviors><InfiltratorContain id="Module" StructureFilter="" /></Behaviors>
+  </GameObject>
+  <GameObject id="Crate">
+    <Behaviors><AttributeCrateCollide id="Module" AttributeModifier="Modifier" /></Behaviors>
+    <Body><PropBody id="Body"/></Body>
+  </GameObject>
+  <GameObject id="DerivedCrate" inheritFrom="Crate">
+    <Behaviors><AttributeCrateCollide id="Module" ExecuteAudioEvent="" /></Behaviors>
+  </GameObject>
+</AssetDeclaration>

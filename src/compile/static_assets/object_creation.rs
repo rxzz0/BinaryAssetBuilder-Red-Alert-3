@@ -1,8 +1,8 @@
 use super::binary::BinaryData;
 use super::game_object::{model_condition_index, weapon_slot, write_model_conditions};
 use super::{
-    Marshaled, asset_reference, finite_number, percentage, sage_angle, sage_time, schema_enums,
-    significant_children, text_value, validate_attributes, write_import,
+    Marshaled, finite_number, percentage, reference_value, sage_angle, sage_time, schema_enums,
+    significant_children, validate_attributes, write_import,
 };
 use crate::compile::{SAGE_NS, has_content, invalid, required};
 use roxmltree::Node;
@@ -248,7 +248,7 @@ fn create_object(
         let list = data.list(start + offset, nodes.len(), 4)?;
         for (index, child) in nodes.into_iter().enumerate() {
             write_import(
-                text_value(child, path)?,
+                reference_value(child, path)?,
                 "UpgradeTemplate",
                 list + index * 4,
                 data,
@@ -258,7 +258,12 @@ fn create_object(
     }
     let list = data.list(start + 0xec, objects.len(), 4)?;
     for (index, child) in objects.into_iter().enumerate() {
-        weak_object(text_value(child, path)?, list + index * 4, data, result)?;
+        weak_object(
+            reference_value(child, path)?,
+            list + index * 4,
+            data,
+            result,
+        )?;
     }
     Ok(())
 }
@@ -317,7 +322,7 @@ fn fling_object(
         path,
     )?;
     weak_object(
-        required(node, "CreateObject", path)?,
+        super::required_reference(node, "CreateObject", path)?,
         start + 4,
         data,
         result,
@@ -371,7 +376,7 @@ fn strafe_area(
     )?;
     let [inter, intra] = collect_children(node, &["InterOffset", "IntraOffset"], path)?;
     weak_object(
-        required(node, "CreateObject", path)?,
+        super::required_reference(node, "CreateObject", path)?,
         start + 4,
         data,
         result,
@@ -420,7 +425,7 @@ fn parabolic_curve(
         bit_flags(node.attribute("Options").unwrap_or(""), flags, path)? as u32,
     );
     weak_object(
-        required(node, "CreateObject", path)?,
+        super::required_reference(node, "CreateObject", path)?,
         start + 8,
         data,
         result,
@@ -546,9 +551,8 @@ fn weak_object(
     data: &mut BinaryData<'_>,
     result: &mut Marshaled,
 ) -> io::Result<()> {
-    let asset = asset_reference(value, "GameObject", data.path)?;
-    result.reference_types.push(asset.type_id);
-    data.word(offset, asset.instance_id);
+    let id = super::weak_reference_id(value, "GameObject", data.path, &mut result.reference_types)?;
+    data.word(offset, id);
     Ok(())
 }
 

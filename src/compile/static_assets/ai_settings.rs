@@ -157,7 +157,12 @@ fn write_attributes(
         };
         let error = || invalid(path, format!("invalid {kind} {name}"));
         let encoded = match field.attribute("type") {
-            Some("SageBool" | "xs:boolean") => {
+            Some("SageBool") => {
+                binary.payload[flag] = super::sage_bool(value, name, path)?;
+                flag += 1;
+                continue;
+            }
+            Some("xs:boolean") => {
                 binary.payload[flag] = match value.trim() {
                     "true" | "1" => 1,
                     "false" | "0" => 0,
@@ -177,8 +182,8 @@ fn write_attributes(
                 continue;
             }
             Some("SageReal" | "xs:float") => finite_number(value, name, path)?.to_bits(),
-            Some("SageInt") => value.trim().parse::<i32>().map_err(|_| error())? as u32,
-            Some("SageUnsignedInt") => value.trim().parse::<u32>().map_err(|_| error())?,
+            Some("SageInt") => super::sage_int(value, name, path)?,
+            Some("SageUnsignedInt") => super::sage_uint(value, name, path)?,
             Some("Time") => sage_time(value, name, path)?.to_bits(),
             _ => return Err(error()),
         };

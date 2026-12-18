@@ -53,7 +53,13 @@ impl AssetCache {
             }
         }
         self.asset(
-            ("xml", encoding, xml, tree.finish()),
+            (
+                "xml",
+                encoding,
+                xml,
+                tree.finish(),
+                super::static_assets::audio_schema_cache_key(),
+            ),
             source,
             build_cacheable,
             encode,

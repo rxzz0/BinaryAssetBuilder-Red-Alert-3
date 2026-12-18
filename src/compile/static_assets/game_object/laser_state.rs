@@ -1,7 +1,7 @@
 use super::super::binary::BinaryData;
 use super::super::tokenized::{Entry, Table, Target};
 use super::super::{
-    AssetReference, asset_reference, finite_number, sage_time, significant_children, text_value,
+    AssetReference, finite_number, reference_value, sage_time, significant_children,
     validate_attributes,
 };
 use super::behaviors_basic::{base, module_base};
@@ -116,12 +116,14 @@ pub(super) fn encode(
     ] {
         let mut ids = Vec::new();
         while let Some(child) = children.next_if(|child| child.has_tag_name((SAGE_NS, name))) {
-            let value = text_value(child, path)?;
-            let plain = value.split_once('\\').map_or(value, |(name, _)| name);
-            let id = asset_reference(plain, "FXParticleSystemTemplate", path)?;
-            references.push(id.into());
-            reference_types.push(id.type_id);
-            ids.push(references.len() as u32);
+            let value = reference_value(child, path)?;
+            ids.push(super::passive_area::reference(
+                value,
+                "FXParticleSystemTemplate",
+                path,
+                references,
+                reference_types,
+            )?);
         }
         let table = id_list(data, start + offset, ids)?;
         entries.push(Entry::named(name, 0x43f1_ce36, Target::Table(table)));

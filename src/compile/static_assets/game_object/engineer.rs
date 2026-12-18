@@ -113,7 +113,10 @@ pub(super) fn encode(
     for (i, name) in VOICES.into_iter().enumerate() {
         let target = if let Some(value) = node.attribute(name) {
             let offset = data.allocate(start + 0xc + i * 4, 4)?;
-            data.word(offset, super::super::fast_hash(value.as_bytes()));
+            data.word(
+                offset,
+                super::super::string_hash_value(value, name, data.path)?,
+            );
             Target::Data(offset)
         } else {
             Target::Null

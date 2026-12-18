@@ -1,0 +1,20 @@
+<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+  <LogicCommandSet id="Commands"><Cmd/><Cmd>Other</Cmd><Cmd/></LogicCommandSet>
+  <LogicCommand id="Command"><SpecialPower/><Upgrade/><Object/></LogicCommand>
+  <PlayerTech id="Tech"><TechDependency/><TechDependency>Other</TechDependency></PlayerTech>
+  <PlayerTechRank id="Rank"><TechGranted/></PlayerTechRank>
+  <CampaignEnumerator id="Campaigns"><Campaign/></CampaignEnumerator>
+  <ObjectFilterAsset id="FilterProbe"><Filter><IncludeThing/><IncludeThing>Other</IncludeThing><ExcludeThing/></Filter></ObjectFilterAsset>
+  <PlayerTechUpgradeBinding id="BindingProbe"><Binding TechDependency="" UpgradeToGrant=""/></PlayerTechUpgradeBinding>
+  <AudioEvent id="Audio"><LimitGroup/><LimitGroup>Group</LimitGroup><Sound>Clip</Sound></AudioEvent>
+  <MusicPalette id="Music"><Track/><Track>Other</Track></MusicPalette>
+  <PathMusicEventSet id="Events" Category="SHELL"><Event/><Event>Other</Event></PathMusicEventSet>
+  <GeneralHotKeySlots id="General" TakeScreenShot="" ReloadRapidIterationFeature="Other"/>
+  <DefaultHotKeys id="Keys"><Map><HotKey Slot="" Key=""/><HotKey Slot="Second" Key="Another"/></Map></DefaultHotKeys>
+  <InvisibilityTemplate id="Hidden"><IgnoreTreeCheckUpgrade/><IgnoreTreeCheckUpgrade>Other</IgnoreTreeCheckUpgrade></InvisibilityTemplate>
+  <GameObject id="Spawner">
+    <Draws><StreamDraw id="Draw"><FXShader ShaderName="Stream.fx"/><ParticleSystems><ParticleSys/><ParticleSys>Cloud</ParticleSys></ParticleSystems></StreamDraw></Draws>
+    <Behaviors><SpawnCrateUpdate id="Spawn"><CrateList/><CrateList>Other</CrateList><BlockingUnits Rule="ANY"><IncludeThing/><ExcludeThing>Other</ExcludeThing></BlockingUnits></SpawnCrateUpdate></Behaviors>
+    <Body><PropBody id="Body"/></Body>
+  </GameObject>
+</AssetDeclaration>

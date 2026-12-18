@@ -325,7 +325,11 @@ pub(super) fn has_encoder(type_name: &str) -> bool {
     encoder(type_name).is_some()
         || matches!(
             type_name,
-            "PathMusicEvent"
+            "AptAptData"
+                | "AptConstData"
+                | "AptDatData"
+                | "AptGeometryData"
+                | "PathMusicEvent"
                 | "PathMusicMap"
                 | "PathMusicTrack"
                 | "AudioFile"
@@ -342,15 +346,77 @@ pub(super) fn compile_asset(
     path: &Path,
     source: &str,
 ) -> io::Result<CompiledAsset> {
-    compile_asset_with_resolver(node, path, source, |value| {
+    compile_asset_with_resolver(node, path, source, None, |value| {
         pipeline_test::resolve_local(path, value)
     })
+}
+
+// Some specialized encoders read plain decimal values. Resolve alternate SAGE
+// spellings by schema type, never by field name or by guessing from a string.
+fn marshal_xml(
+    node: Node<'_, '_>,
+    schema: Option<&game_object::Schema>,
+    path: &Path,
+) -> io::Result<Option<String>> {
+    let source = node.document().input_text();
+    let mut changes = Vec::new();
+    if let Some(schema) = schema {
+        schema.scalar_edits(node, path, &mut changes)?;
+    }
+    // EA reads the full scalar even with leading or embedded XML markup.
+    // Preserve the original tree for hashing and Script's first-child verifier.
+    let fragment = &source[node.range()];
+    if fragment.contains("<!--") || fragment.contains("<?") {
+        for parent in node.descendants().filter(Node::is_element) {
+            if parent.first_element_child().is_some()
+                || parent.has_tag_name((SAGE_NS, "Script"))
+                || !parent.children().any(|n| n.is_comment() || n.is_pi())
+                || !parent.children().any(|n| n.is_text())
+            {
+                continue;
+            }
+            // Re-escape the complete value: removing markup can create a
+            // forbidden ]]> sequence. Preserve character references to CR.
+            let mut joined = String::new();
+            super::escape_xml(&scalar_text(parent), true, &mut joined);
+            let range = parent.range();
+            let start = parent.first_child().unwrap().range().start;
+            let end = range.start + source[range].rfind("</").unwrap();
+            changes.push((start..end, joined));
+        }
+    }
+    if changes.is_empty() {
+        return Ok(None);
+    }
+    changes.sort_unstable_by_key(|(range, _)| range.start);
+    let mut xml = String::from("<AssetDeclaration");
+    for ns in node.namespaces() {
+        xml.push_str(" xmlns");
+        if let Some(prefix) = ns.name() {
+            xml.push(':');
+            xml.push_str(prefix);
+        }
+        xml.push_str("=\"");
+        super::escape_xml(ns.uri(), true, &mut xml);
+        xml.push('"');
+    }
+    xml.push('>');
+    let mut cursor = node.range().start;
+    for (range, replacement) in changes {
+        xml.push_str(&source[cursor..range.start]);
+        xml.push_str(&replacement);
+        cursor = range.end;
+    }
+    xml.push_str(&source[cursor..node.range().end]);
+    xml.push_str("</AssetDeclaration>");
+    Ok(Some(xml))
 }
 
 pub(super) fn compile_asset_with_resolver(
     node: Node<'_, '_>,
     path: &Path,
     source: &str,
+    schema: Option<&game_object::Schema>,
     resolve: impl Fn(&str) -> io::Result<std::path::PathBuf>,
 ) -> io::Result<CompiledAsset> {
     let type_name = node.tag_name().name();
@@ -367,7 +433,14 @@ pub(super) fn compile_asset_with_resolver(
     } else {
         let (type_hash, sort_order, marshal) = encoder(type_name)
             .ok_or_else(|| invalid(path, format!("unsupported static asset type {type_name}")))?;
-        (type_hash, sort_order, marshal(node, path)?, Vec::new())
+        // Preserve the original lexical spelling for EA's instance hash.
+        let xml = marshal_xml(node, schema, path)?;
+        let document = super::reparse_cleaned(xml.as_deref(), path)?;
+        let input = document
+            .as_ref()
+            .and_then(|d| d.root_element().first_element_child())
+            .unwrap_or(node);
+        (type_hash, sort_order, marshal(input, path)?, Vec::new())
     };
     let processing_hash = if type_name == "W3DAnimation" {
         0xd650_5ce9
@@ -470,19 +543,8 @@ fn video(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> {
     }
     let filename = node
         .attribute("Filename")
-        .filter(|value| {
-            value
-                .bytes()
-                .all(|byte| byte == b' ' || byte.is_ascii_graphic())
-        })
-        .ok_or_else(|| invalid(path, "expected an ASCII Video Filename attribute"))?;
+        .ok_or_else(|| invalid(path, "missing Video Filename"))?;
     let comment = node.attribute("Comment").unwrap_or("No Comment");
-    if !comment
-        .bytes()
-        .all(|byte| byte == b' ' || byte.is_ascii_graphic())
-    {
-        return Err(invalid(path, "Video comment must be ASCII"));
-    }
     let volume = percentage(
         node.attribute("Volume").unwrap_or("80"),
         "Video volume",
@@ -493,25 +555,16 @@ fn video(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> {
         "NO_DUCK" => 1,
         _ => return Err(invalid(path, "invalid Video sound override")),
     };
-    let comment_offset = 28 + (filename.len() + 1).next_multiple_of(4) as u32;
-    let mut payload = encode_words([
-        0,
-        filename.len() as u32,
-        28,
-        comment.len() as u32,
-        comment_offset,
-        volume.to_bits(),
-        sound,
-    ]);
-    for text in [filename, comment] {
-        payload.extend_from_slice(text.as_bytes());
-        payload.resize((payload.len() + 1).next_multiple_of(4), 0);
-    }
-    Ok(Marshaled {
-        payload,
-        relocations: vec![8, 16, u32::MAX],
-        ..Marshaled::default()
-    })
+    let mut data = binary::BinaryData {
+        payload: vec![0; 28],
+        relocations: Vec::new(),
+        path,
+    };
+    data.string(4, filename)?;
+    data.string(12, comment)?;
+    data.word(20, volume.to_bits());
+    data.word(24, sound);
+    Ok(data.finish(Marshaled::default()))
 }
 
 fn ai_bank_account(value: &str, path: &Path) -> io::Result<u32> {
@@ -606,6 +659,43 @@ fn production_queue_type(value: &str, field: &str, path: &Path) -> io::Result<u3
         .position(|&queue| queue == value)
         .map(|index| (index as u32).wrapping_sub(1))
         .ok_or_else(|| invalid(path, format!("invalid {field} {value}")))
+}
+
+fn sage_bool(value: &str, name: &str, path: &Path) -> io::Result<u8> {
+    match value.trim() {
+        "true" | "True" | "1" => Ok(1),
+        "false" | "False" | "0" => Ok(0),
+        _ => Err(invalid(path, format!("invalid {name} {value:?}"))),
+    }
+}
+
+// DurationTag takes a decimal millisecond prefix, unlike untagged client
+// counters. EA multiplies in single precision before rounding up to frames.
+fn duration_frames(value: &str) -> u32 {
+    let value = value.trim_start();
+    let bytes = value.as_bytes();
+    let mut end = usize::from(matches!(bytes.first(), Some(b'+' | b'-')));
+    while bytes.get(end).is_some_and(u8::is_ascii_digit) {
+        end += 1;
+    }
+    if bytes.get(end) == Some(&b'.') {
+        end += 1;
+        while bytes.get(end).is_some_and(u8::is_ascii_digit) {
+            end += 1;
+        }
+    }
+    if matches!(bytes.get(end), Some(b'e' | b'E')) {
+        let mut exponent = end + 1;
+        if matches!(bytes.get(exponent), Some(b'+' | b'-')) {
+            exponent += 1;
+        }
+        while bytes.get(exponent).is_some_and(u8::is_ascii_digit) {
+            exponent += 1;
+            end = exponent;
+        }
+    }
+    let millis = value[..end].parse::<f32>().unwrap_or(0.0);
+    (millis * 0.005).ceil() as i64 as u32
 }
 
 fn sage_uint(value: &str, name: &str, path: &Path) -> io::Result<u32> {
@@ -777,7 +867,9 @@ fn w3d_hierarchy(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> {
             }
             Some(_) => return Err(invalid(path, "expected a nonempty ASCII Pivot Name")),
         };
-        let parent = required(pivot, "Parent", path)?
+        let parent = pivot
+            .attribute("Parent")
+            .unwrap_or("0")
             .trim()
             .parse::<i32>()
             .map_err(|_| invalid(path, "invalid W3DHierarchy Pivot Parent"))?;
@@ -831,31 +923,36 @@ fn multiplayer_color(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> {
     if children.next().is_some() {
         return Err(invalid(path, "unexpected content in MultiplayerColor"));
     }
-    let tooltip = text_value(tooltip, path)?;
-    let length = u32::try_from(tooltip.len())
-        .map_err(|_| invalid(path, "MultiplayerColor TooltipName is too long"))?;
-    let available = match text_value(available, path)?.trim() {
-        "false" | "0" => 0,
-        "true" | "1" => 1,
-        _ => {
-            return Err(invalid(
-                path,
-                "invalid MultiplayerColor AvailableInMetaGame",
-            ));
-        }
+    let available = sage_bool(text_value(available, path)?, "AvailableInMetaGame", path)?;
+    let mut data = binary::BinaryData {
+        payload: encode_words([0, rgb, tint, night, 0, 0, u32::from(available)]),
+        relocations: Vec::new(),
+        path,
     };
-    let mut payload = encode_words([0, rgb, tint, night, length, 28, available]);
-    payload.extend_from_slice(tooltip.as_bytes());
-    payload.resize((payload.len() + 1).next_multiple_of(4), 0);
-    Ok(Marshaled {
-        payload,
-        relocations: vec![20, u32::MAX],
-        ..Marshaled::default()
-    })
+    data.string(16, &string_element(tooltip, path)?)?;
+    Ok(data.finish(Marshaled::default()))
+}
+
+// xs:string and AssetId require presence when declared required, but a
+// present value can be empty. BinaryData::string applies EA's code page.
+fn string_attribute<'a>(node: Node<'a, '_>, name: &str, path: &Path) -> io::Result<&'a str> {
+    node.attribute(name)
+        .ok_or_else(|| invalid(path, format!("missing {name} attribute")))
+}
+
+fn string_element<'a>(node: Node<'a, '_>, path: &Path) -> io::Result<std::borrow::Cow<'a, str>> {
+    validate_attributes(node, &[], path)?;
+    if node.first_element_child().is_some() {
+        return Err(invalid(
+            path,
+            format!("unexpected {} child", node.tag_name().name()),
+        ));
+    }
+    Ok(scalar_text(node))
 }
 
 fn color4(node: Node<'_, '_>, path: &Path) -> io::Result<u32> {
-    color(node, &["B", "G", "R", "A"], 0, path)
+    color(node, &["B", "G", "R", "A"], 255, path)
 }
 
 fn color(node: Node<'_, '_>, channels: &[&str], alpha: u8, path: &Path) -> io::Result<u32> {
@@ -865,14 +962,60 @@ fn color(node: Node<'_, '_>, channels: &[&str], alpha: u8, path: &Path) -> io::R
     }
     let mut bytes = [0, 0, 0, alpha];
     for (byte, &channel) in bytes.iter_mut().zip(channels) {
-        *byte = node
-            .attribute(channel)
-            .unwrap_or("0")
+        let Some(value) = node.attribute(channel) else {
+            continue;
+        };
+        *byte = value
             .trim()
             .parse()
             .map_err(|_| invalid(path, format!("invalid color channel {channel}")))?;
     }
     Ok(u32::from_le_bytes(bytes))
+}
+
+// XmlNode.InnerText joins text on both sides of inline comments. Hashes,
+// validation and weak references must see the same value as the encoder.
+fn scalar_text<'a>(node: Node<'a, '_>) -> std::borrow::Cow<'a, str> {
+    use std::borrow::Cow;
+    if let Some(value) = super::element_default(node) {
+        return Cow::Borrowed(value);
+    }
+    if node.first_element_child().is_some() {
+        return Cow::Borrowed(node.text().unwrap_or_default());
+    }
+    let mut parts = node
+        .children()
+        .filter(Node::is_text)
+        .filter_map(|n| n.text());
+    let first = parts.next().unwrap_or_default();
+    let Some(second) = parts.next() else {
+        return Cow::Borrowed(first);
+    };
+    let mut joined = String::from(first);
+    joined.push_str(second);
+    joined.extend(parts);
+    Cow::Owned(joined)
+}
+
+fn reference_text(node: Node<'_, '_>, path: &Path) -> io::Result<String> {
+    if node.children().any(|child| child.is_element()) {
+        return Err(invalid(
+            path,
+            format!("expected text in {}", node.tag_name().name()),
+        ));
+    }
+    Ok(scalar_text(node).into_owned())
+}
+
+fn reference_value<'a>(node: Node<'a, '_>, path: &Path) -> io::Result<&'a str> {
+    if node
+        .children()
+        .all(|child| child.is_comment() || child.is_pi())
+    {
+        validate_attributes(node, &[], path)?;
+        return Ok("");
+    }
+    text_value(node, path)
 }
 
 fn text_value<'a>(node: Node<'a, '_>, path: &Path) -> io::Result<&'a str> {
@@ -941,29 +1084,27 @@ fn unit_intro(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> {
         return Err(invalid(path, "unexpected content in UnitIntro"));
     }
     let video = asset_reference(required(node, "Video", path)?, "VideoEventList", path)?;
-    let audio = required(node, "Audio", path)?;
-    let audio_reference = asset_reference(audio, "AudioEvent", path)?;
-    let audio_reference = if audio.contains(':') {
-        audio_reference.into()
-    } else {
-        audio_reference.with_external_type("BaseAudioEventInfo")
+    let audio = node
+        .attribute("Audio")
+        .ok_or_else(|| invalid(path, "missing Audio attribute"))?;
+    let mut result = Marshaled::default();
+    let mut data = binary::BinaryData {
+        payload: encode_words([0, video.instance_id, 0]),
+        relocations: Vec::new(),
+        path,
     };
-    let base_audio_type = fast_hash(b"BaseAudioEventInfo");
-    let reference_types = node
-        .attributes()
-        .filter_map(|attribute| match attribute.name() {
-            "Video" => Some(video.type_id),
-            "Audio" => Some(base_audio_type),
-            _ => None,
-        })
-        .collect();
-    Ok(Marshaled {
-        payload: encode_words([0, video.instance_id, 1]),
-        imports: vec![8, u32::MAX],
-        references: vec![audio_reference],
-        reference_types,
-        ..Marshaled::default()
-    })
+    for attribute in node.attributes() {
+        match attribute.name() {
+            "Video" => result.reference_types.push(video.type_id),
+            "Audio" => write_import(audio, "BaseAudioEventInfo", 8, &mut data, &mut result)?,
+            _ => {}
+        }
+    }
+    if !result.imports.is_empty() {
+        result.imports.push(u32::MAX);
+    }
+    result.payload = data.payload;
+    Ok(result)
 }
 
 fn video_events(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> {
@@ -984,33 +1125,141 @@ fn video_events(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> {
     };
     let mut result = Marshaled::default();
     let table = data.list(4, events.len(), 4)?;
-    let movie_type = fast_hash(b"MovieEvent");
-    for (index, movie) in events.into_iter().enumerate() {
-        if !movie.has_tag_name((SAGE_NS, "Movie")) {
-            return Err(invalid(path, "expected a Movie in VideoEventList"));
+    // EA emits the pointers in each record before the pointers of its children.
+    let mut child_relocations = Vec::new();
+    for (index, event) in events.into_iter().enumerate() {
+        let title = event.has_tag_name((SAGE_NS, "TitleCard"));
+        if !title && !event.has_tag_name((SAGE_NS, "Movie")) {
+            return Err(invalid(
+                path,
+                "expected Movie or TitleCard in VideoEventList",
+            ));
         }
-        validate_attributes(movie, &["MovieAsset"], path)?;
-        let offset = data.allocate(table + index * 4, 16)?;
-        data.word(offset, movie_type);
-        let mut fades = significant_children(movie).peekable();
-        for (name, pointer) in [("FadeIn", offset + 4), ("FadeOut", offset + 8)] {
-            if let Some(fade) = fades.next_if(|fade| fade.has_tag_name((SAGE_NS, name))) {
+        let offset = data.allocate(table + index * 4, if title { 24 } else { 16 })?;
+        let record = data.relocations.len();
+        let mut children = significant_children(event).peekable();
+        let fade_in = children.next_if(|n| n.has_tag_name((SAGE_NS, "FadeIn")));
+        let fade_out = children.next_if(|n| n.has_tag_name((SAGE_NS, "FadeOut")));
+        if title {
+            data.word(offset, fast_hash(b"TitleCardEvent"));
+            title_card(event, offset, &children.collect::<Vec<_>>(), &mut data)?;
+        } else {
+            validate_attributes(event, &["MovieAsset"], path)?;
+            data.word(offset, fast_hash(b"MovieEvent"));
+            if children.next().is_some() {
+                return Err(invalid(path, "unexpected Movie fade data"));
+            }
+            write_import(
+                required_reference(event, "MovieAsset", path)?,
+                "Video",
+                offset + 12,
+                &mut data,
+                &mut result,
+            )?;
+        }
+        for (fade, pointer) in [(fade_in, offset + 4), (fade_out, offset + 8)] {
+            if let Some(fade) = fade {
                 video_fade(fade, pointer, &mut data)?;
             }
         }
-        if fades.next().is_some() {
-            return Err(invalid(path, "unexpected Movie fade data"));
+        // TitleCard's own list and inherited fades precede TextInstance pointers,
+        // which in turn precede the string lists allocated after the array.
+        if title {
+            let nested = &mut data.relocations[record + 1..];
+            nested.sort_unstable();
         }
-        write_import(
-            required(movie, "MovieAsset", path)?,
-            "Video",
-            offset + 12,
-            &mut data,
-            &mut result,
-        )?;
+        child_relocations.extend(data.relocations.drain(record..));
     }
-    data.relocations.sort_unstable();
+    data.relocations.extend(child_relocations);
     Ok(data.finish(result))
+}
+
+fn title_card(
+    node: Node<'_, '_>,
+    offset: usize,
+    texts: &[Node<'_, '_>],
+    data: &mut binary::BinaryData<'_>,
+) -> io::Result<()> {
+    let path = data.path;
+    validate_attributes(node, &["DisplayTime"], path)?;
+    let time = sage_time(required(node, "DisplayTime", path)?, "DisplayTime", path)?;
+    data.word(offset + 12, time.to_bits());
+    if texts.is_empty() {
+        return Err(invalid(path, "TitleCard requires TextInstance"));
+    }
+    let start = data.list(offset + 16, texts.len(), 44)?;
+    for (i, &text) in texts.iter().enumerate() {
+        if !text.has_tag_name((SAGE_NS, "TextInstance")) {
+            return Err(invalid(path, "expected TitleCard TextInstance"));
+        }
+        validate_attributes(
+            text,
+            &[
+                "TextId",
+                "Justification",
+                "XOffset",
+                "YOffset",
+                "Font",
+                "PointSize",
+            ],
+            path,
+        )?;
+        let base = start + i * 44;
+        let ids = text
+            .attribute("TextId")
+            .ok_or_else(|| invalid(path, "missing TextId"))?;
+        let ids = ids.split_ascii_whitespace();
+        let list = data.list(base, ids.clone().count(), 8)?;
+        for (index, id) in ids.enumerate() {
+            data.string(list + index * 8, id)?;
+        }
+        let align = match text.attribute("Justification").unwrap_or("LEFT") {
+            "LEFT" => 0,
+            "RIGHT" => 1,
+            "CENTER" => 2,
+            _ => return Err(invalid(path, "invalid Justification")),
+        };
+        data.word(base + 8, align);
+        for (field, pos) in [("XOffset", 12), ("YOffset", 16)] {
+            data.word(
+                base + pos,
+                finite_number(text.attribute(field).unwrap_or("0"), field, path)?.to_bits(),
+            );
+        }
+        data.string(
+            base + 20,
+            text.attribute("Font")
+                .ok_or_else(|| invalid(path, "missing Font"))?,
+        )?;
+        data.word(
+            base + 28,
+            sage_int(required(text, "PointSize", path)?, "PointSize", path)?,
+        );
+        let mut children = significant_children(text);
+        let color = children
+            .next()
+            .filter(|n| n.has_tag_name((SAGE_NS, "TextColor")))
+            .ok_or_else(|| invalid(path, "missing TextColor"))?;
+        if children.next().is_some() {
+            return Err(invalid(path, "unexpected TextInstance content"));
+        }
+        video_color(color, base + 32, data)?;
+    }
+    Ok(())
+}
+
+fn video_color(
+    color: Node<'_, '_>,
+    start: usize,
+    data: &mut binary::BinaryData<'_>,
+) -> io::Result<()> {
+    let path = data.path;
+    fx_list::validate_leaf(color, &["r", "g", "b"], path)?;
+    for (index, channel) in ["r", "g", "b"].into_iter().enumerate() {
+        let value = finite_number(color.attribute(channel).unwrap_or("0"), channel, path)?;
+        data.word(start + index * 4, value.to_bits());
+    }
+    Ok(())
 }
 
 fn video_fade(
@@ -1029,11 +1278,7 @@ fn video_fade(
             .next()
             .filter(|color| color.has_tag_name((SAGE_NS, name)))
             .ok_or_else(|| invalid(path, format!("expected {name} in Movie fade")))?;
-        fx_list::validate_leaf(color, &["r", "g", "b"], path)?;
-        for (index, channel) in ["r", "g", "b"].into_iter().enumerate() {
-            let value = finite_number(color.attribute(channel).unwrap_or("0"), channel, path)?;
-            data.word(start + index * 4, value.to_bits());
-        }
+        video_color(color, start, data)?;
     }
     if colors.next().is_some() {
         return Err(invalid(path, "unexpected Movie fade color"));
@@ -1075,33 +1320,25 @@ fn player_tech_store(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> {
             if !button.has_tag_name((SAGE_NS, "Button")) {
                 return Err(invalid(path, "expected tech store Button"));
             }
-            let id = asset_reference(
-                text_value(button, path)?,
+            write_import(
+                reference_value(button, path)?,
                 "PurchasePlayerTechButtonTemplate",
-                path,
+                start + index * 4,
+                &mut data,
+                &mut result,
             )?;
-            result.reference_types.push(id.type_id);
-            result.references.push(id.into());
-            let offset = start + index * 4;
-            data.word(offset, result.references.len() as u32);
-            result.imports.push(offset as u32);
         }
     }
-    data.relocations.push(u32::MAX);
-    result.imports.push(u32::MAX);
-    result.payload = data.payload;
-    result.relocations = data.relocations;
-    Ok(result)
+    Ok(data.finish(result))
 }
 
 fn player_tech(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> {
     validate_attributes(node, &["id", "TechPointsRequired"], path)?;
-    let points = node
-        .attribute("TechPointsRequired")
-        .unwrap_or("0")
-        .trim()
-        .parse::<u32>()
-        .map_err(|_| invalid(path, "invalid TechPointsRequired"))?;
+    let points = sage_uint(
+        node.attribute("TechPointsRequired").unwrap_or("0"),
+        "TechPointsRequired",
+        path,
+    )?;
     reference_list(node, path, "TechDependency", "PlayerTech", vec![0, points])
 }
 
@@ -1111,13 +1348,7 @@ fn player_tech_rank(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> {
         &["id", "ExperiencePointsToNextRank", "TechPointsGranted"],
         path,
     )?;
-    let value = |name| {
-        node.attribute(name)
-            .unwrap_or("0")
-            .trim()
-            .parse::<u32>()
-            .map_err(|_| invalid(path, format!("invalid {name}")))
-    };
+    let value = |name| sage_uint(node.attribute(name).unwrap_or("0"), name, path);
     reference_list(
         node,
         path,
@@ -1133,14 +1364,13 @@ fn player_tech_rank(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> {
 
 fn campaign_enumerator(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> {
     validate_attributes(node, &["id"], path)?;
-    let result = reference_list(node, path, "Campaign", "CampaignTemplate", vec![0])?;
-    if result.references.is_empty() {
+    if significant_children(node).next().is_none() {
         return Err(invalid(
             path,
             "CampaignEnumerator requires at least one Campaign",
         ));
     }
-    Ok(result)
+    reference_list(node, path, "Campaign", "CampaignTemplate", vec![0])
 }
 
 fn logic_command(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> {
@@ -1195,7 +1425,7 @@ fn logic_command(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> {
         ("Object", "GameObject", 20),
     ] {
         if let Some(child) = children.next_if(|child| child.has_tag_name((SAGE_NS, name))) {
-            let value = text_value(child, path)?;
+            let value = reference_value(child, path)?;
             let offset = data.allocate(field, 4)?;
             write_import(value, ty, offset, &mut data, &mut result)?;
         }
@@ -1235,44 +1465,56 @@ fn reference_list(
     target_type: &str,
     mut words: Vec<u32>,
 ) -> io::Result<Marshaled> {
-    let mut references = Vec::new();
-    for child in node.children().filter(Node::is_element) {
-        if !child.has_tag_name((SAGE_NS, element))
-            || child.attributes().len() != 0
-            || child.children().any(|node| node.is_element())
-        {
+    let children: Vec<_> = significant_children(node).collect();
+    let count_offset = words.len() * 4;
+    words.extend([0, 0]);
+    let mut data = binary::BinaryData {
+        payload: encode_words(words),
+        relocations: Vec::new(),
+        path,
+    };
+    let mut result = Marshaled::default();
+    let start = data.list(count_offset, children.len(), 4)?;
+    for (index, child) in children.into_iter().enumerate() {
+        if !child.has_tag_name((SAGE_NS, element)) {
             return Err(invalid(
                 path,
                 format!("expected a plain {element} reference"),
             ));
         }
-        let value = child
-            .text()
-            .ok_or_else(|| invalid(path, format!("missing {element} value")))?;
-        let value = value.split_once('\\').map_or(value, |(name, _)| name);
-        references.push(asset_reference(value, target_type, path)?.into());
+        validate_attributes(child, &[], path)?;
+        // Null slots count towards the array length but consume no import ordinal.
+        write_import(
+            &reference_text(child, path)?,
+            target_type,
+            start + index * 4,
+            &mut data,
+            &mut result,
+        )?;
     }
-    let count = references.len() as u32;
-    let pointer = (words.len() as u32 + 1) * 4;
-    let list = pointer + 4;
-    words.extend([count, if count == 0 { 0 } else { list }]);
-    if count == 0 {
-        return Ok(Marshaled {
-            payload: encode_words(words),
-            ..Marshaled::default()
-        });
+    Ok(data.finish(result))
+}
+
+// A required reference must be present, but EA permits an explicit null slot.
+fn required_reference<'a>(node: Node<'a, '_>, name: &str, path: &Path) -> io::Result<&'a str> {
+    if node.attribute(name) == Some("") {
+        return Ok("");
     }
-    words.extend(1..=count);
-    let mut imports: Vec<_> = (0..count).map(|index| list + 4 * index).collect();
-    imports.push(u32::MAX);
-    Ok(Marshaled {
-        payload: encode_words(words),
-        relocations: vec![pointer, u32::MAX],
-        imports,
-        references,
-        reference_types: vec![fast_hash(target_type.as_bytes()); count as usize],
-        ..Marshaled::default()
-    })
+    required(node, name, path)
+}
+
+fn weak_reference_id(
+    value: &str,
+    kind: &str,
+    path: &Path,
+    reference_types: &mut Vec<u32>,
+) -> io::Result<u32> {
+    if value.is_empty() {
+        return Ok(0);
+    }
+    let id = asset_reference(value, kind, path)?;
+    reference_types.push(id.type_id);
+    Ok(id.instance_id)
 }
 
 fn write_import(
@@ -1282,6 +1524,9 @@ fn write_import(
     data: &mut binary::BinaryData<'_>,
     result: &mut Marshaled,
 ) -> io::Result<()> {
+    if value.is_empty() {
+        return Ok(());
+    }
     let ordinal = if ty == "BaseAudioEventInfo" {
         game_object::audio_reference(
             value,
@@ -1359,7 +1604,13 @@ fn asset_reference<'a>(
     // Inherited XML can carry a reference ordinal appended by the schema materializer.
     let value = value.split_once('\\').map_or(value, |(name, _)| name);
     let (kind, name) = value.split_once(':').unwrap_or((target_type, value));
-    if kind != target_type || name.is_empty() || name.contains(':') || !name.is_ascii() {
+    let render_subtype = target_type == "BaseRenderAssetType"
+        && matches!(kind, "W3DMesh" | "W3DContainer" | "W3DCollisionBox");
+    if (kind != target_type && !render_subtype)
+        || name.is_empty()
+        || name.contains(':')
+        || !name.is_ascii()
+    {
         return Err(invalid(
             path,
             format!("invalid {target_type} reference {value:?}"),
@@ -1371,6 +1622,115 @@ fn asset_reference<'a>(
         kind,
         name,
     })
+}
+
+fn audio_reference_parts<'a>(
+    value: &'a str,
+    target_type: &str,
+    path: &Path,
+) -> io::Result<Option<(&'a str, &'a str)>> {
+    let (reference, ordinal) = value
+        .split_once('\\')
+        .map_or((value, None), |(name, ordinal)| (name, Some(ordinal)));
+    if reference.trim().is_empty() {
+        return Ok(None);
+    }
+    let (kind, name) = reference.split_once(':').unwrap_or(("", reference));
+    if !kind
+        .bytes()
+        .chain(name.bytes())
+        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-'))
+        || ordinal.is_some_and(|ordinal| {
+            ordinal.is_empty() || !ordinal.bytes().all(|byte| byte.is_ascii_digit())
+        })
+    {
+        return Err(invalid(
+            path,
+            format!("invalid {target_type} reference {reference:?}"),
+        ));
+    }
+    Ok(Some((kind, name)))
+}
+
+fn parsed_audio_reference<'a>(kind: &'a str, name: &'a str) -> ParsedReference<'a> {
+    ParsedReference {
+        type_id: fast_hash(kind.as_bytes()),
+        instance_id: if name.is_empty() { 0 } else { hash_name(name) },
+        kind,
+        name,
+    }
+}
+
+#[derive(Default)]
+struct AudioReferenceSchema {
+    types: Vec<(String, &'static str)>,
+    cache_key: u64,
+}
+
+thread_local! {
+    static SDK_AUDIO_TYPES: std::cell::RefCell<AudioReferenceSchema> = const {
+        std::cell::RefCell::new(AudioReferenceSchema { types: Vec::new(), cache_key: 0 })
+    };
+}
+
+pub(super) struct SdkAudioTypes(AudioReferenceSchema);
+
+impl SdkAudioTypes {
+    pub(super) fn set(schema: &game_object::Schema) -> Self {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+
+        let types = schema.audio_reference_types();
+        let mut hasher = DefaultHasher::new();
+        types.hash(&mut hasher);
+        Self(SDK_AUDIO_TYPES.replace(AudioReferenceSchema {
+            types,
+            cache_key: hasher.finish(),
+        }))
+    }
+}
+
+impl Drop for SdkAudioTypes {
+    fn drop(&mut self) {
+        SDK_AUDIO_TYPES.replace(std::mem::take(&mut self.0));
+    }
+}
+
+fn sdk_audio_subtype(kind: &str, target: &str) -> bool {
+    SDK_AUDIO_TYPES.with_borrow(|schema| {
+        schema
+            .types
+            .iter()
+            .any(|(name, base)| name == kind && *base == target)
+    })
+}
+
+pub(super) fn audio_schema_cache_key() -> u64 {
+    SDK_AUDIO_TYPES.with_borrow(|schema| schema.cache_key)
+}
+
+// EA StringHash is case-sensitive in the payload. Unlike identifier hashes,
+// empty strings yield zero and high tail bytes are signed.
+fn string_hash_value(value: &str, field: &str, path: &Path) -> io::Result<u32> {
+    let bytes = crate::compile::windows_1252(value)
+        .ok_or_else(|| invalid(path, format!("{field} must use Windows-1252")))?;
+    Ok(crate::hash::asset_string_hash(&bytes))
+}
+
+fn string_hash_attribute(node: Node<'_, '_>, field: &str, path: &Path) -> io::Result<u32> {
+    string_hash_value(string_attribute(node, field, path)?, field, path)
+}
+
+fn poid_attribute(node: Node<'_, '_>, field: &str, path: &Path) -> io::Result<u32> {
+    // AssetBase.xsd defines Poid as xs:string. Even a single space is significant.
+    let value = string_attribute(node, field, path)?;
+    if value.is_empty()
+        || !value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"/_.%@#$^() -?&\"<>+!".contains(&byte))
+    {
+        return Err(invalid(path, format!("invalid {field} Poid {value:?}")));
+    }
+    Ok(hash_name(value))
 }
 
 fn hash_name(name: &str) -> u32 {

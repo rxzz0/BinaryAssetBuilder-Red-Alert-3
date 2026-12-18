@@ -2,7 +2,7 @@ use super::super::binary::BinaryData;
 use super::super::global_ui::enum_value;
 use super::super::tokenized::{Entry, Table, Target};
 use super::super::{
-    AssetReference, finite_number, percentage, sage_angle, significant_children, text_value,
+    AssetReference, finite_number, percentage, reference_value, sage_angle, significant_children,
     validate_attributes,
 };
 use super::behaviors_basic::{base, module_base};
@@ -193,7 +193,7 @@ fn encode_movement(
             }
             validate_attributes(child, &[], path)?;
             let reference = super::passive_area::reference(
-                text_value(child, path)?,
+                reference_value(child, path)?,
                 "ProjectilePath",
                 path,
                 references,

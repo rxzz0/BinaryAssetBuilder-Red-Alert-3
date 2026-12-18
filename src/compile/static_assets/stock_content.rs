@@ -1,5 +1,5 @@
 use super::binary::BinaryData;
-use super::{Marshaled, significant_children, text_value, validate_attributes, write_import};
+use super::{Marshaled, reference_value, significant_children, validate_attributes, write_import};
 use crate::compile::{SAGE_NS, has_content, invalid, required};
 use roxmltree::Node;
 use std::io;
@@ -18,7 +18,7 @@ pub(super) fn engaging_content(node: Node<'_, '_>, path: &Path) -> io::Result<Ma
         path,
     };
     for (index, name) in names.into_iter().enumerate() {
-        data.string(4 + index * 8, required(node, name, path)?)?;
+        data.string(4 + index * 8, super::string_attribute(node, name, path)?)?;
     }
     Ok(data.finish(Marshaled::default()))
 }
@@ -44,7 +44,7 @@ pub(super) fn engaging_group(node: Node<'_, '_>, path: &Path) -> io::Result<Mars
             return Err(invalid(path, "unexpected EngagingContentGroup child"));
         }
         write_import(
-            text_value(item, path)?,
+            reference_value(item, path)?,
             "EngagingContent",
             start + index * 4,
             &mut data,
@@ -69,7 +69,7 @@ pub(super) fn engaging_sequence(node: Node<'_, '_>, path: &Path) -> io::Result<M
         path,
     };
     let mut result = Marshaled::default();
-    data.string(4, required(node, "MapName", path)?)?;
+    data.string(4, super::string_attribute(node, "MapName", path)?)?;
     for (name, offset) in [("RequiredContent", 12), ("RandomContent", 16)] {
         if let Some(value) = node.attribute(name) {
             write_import(
@@ -440,15 +440,36 @@ fn write_ui_layout(
         _ => &[],
     };
     for attribute in required_attributes {
-        required(node, attribute, data.path)?;
+        let is_reference = layout.fields.iter().any(|field| {
+            field.attribute
+                && field.name == *attribute
+                && matches!(
+                    field.codec,
+                    UiCodec::Weak(_)
+                        | UiCodec::WeakPointer(_)
+                        | UiCodec::Strong(_)
+                        | UiCodec::StrongPointer(_)
+                )
+        });
+        if layout
+            .fields
+            .iter()
+            .any(|f| f.attribute && f.name == *attribute && matches!(f.codec, UiCodec::Text))
+        {
+            super::string_attribute(node, attribute, data.path)?;
+        } else if is_reference {
+            super::required_reference(node, attribute, data.path)?;
+        } else {
+            required(node, attribute, data.path)?;
+        }
     }
     match name {
         "JoypadCommandBarTemplateButtonSlot" => {
             required(node, "Ordinal", data.path)?;
-            required(node, "Button", data.path)?;
+            super::required_reference(node, "Button", data.path)?;
         }
         "InGameUISimpleHelpTemplate" => {
-            required(node, "Title", data.path)?;
+            super::string_attribute(node, "Title", data.path)?;
         }
         "AudioArrayVoice" => {
             return super::game_object::encode_inline_voice(
@@ -714,8 +735,10 @@ fn write_ui_value(
             (super::finite_number(value, "UI velocity", data.path)? * 0.2).to_bits(),
         ),
         UiCodec::Hash => {
-            let bytes = crate::compile::windows_1252(value).ok_or_else(parse_error)?;
-            data.word(offset, crate::hash::asset_string_hash(&bytes));
+            data.word(
+                offset,
+                super::string_hash_value(value, "UI hash", data.path)?,
+            );
         }
         UiCodec::Poid => data.word(offset, super::hash_name(value)),
         UiCodec::ModelConditionPointer => {

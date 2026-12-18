@@ -1,7 +1,7 @@
 use super::super::binary::BinaryData;
 use super::super::tokenized::{Entry, Table, Target};
 use super::super::{
-    AssetReference, required_element, significant_children, text_value, validate_attributes,
+    AssetReference, reference_value, required_element, significant_children, validate_attributes,
 };
 use super::behaviors_basic::module_base;
 use super::passive_area::reference;
@@ -78,7 +78,7 @@ pub(super) fn encode(
                 return Err(invalid(path, "unexpected ObjectEffectTuple child"));
             }
             upgrades.push(reference(
-                text_value(child, path)?,
+                reference_value(child, path)?,
                 "UpgradeTemplate",
                 path,
                 references,

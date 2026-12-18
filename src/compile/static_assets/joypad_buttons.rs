@@ -4,8 +4,8 @@ use super::game_object::encode_inline_object_filter;
 use super::global_ui::enum_value;
 use super::{
     Marshaled, asset_reference, encode_words, finite_number, percentage, production_queue_type,
-    required_element, sage_time, sage_uint, significant_children, text_value, validate_attributes,
-    write_import,
+    reference_value, required_element, sage_time, sage_uint, significant_children,
+    validate_attributes, write_import,
 };
 use crate::compile::{SAGE_NS, invalid, required};
 use roxmltree::Node;
@@ -455,7 +455,7 @@ fn refs<'a, 'input: 'a>(
             validate_attributes(child, &[], data.path)?;
             names.push("");
         } else {
-            names.push(text_value(child, data.path)?);
+            names.push(reference_value(child, data.path)?);
         }
     }
     let first = data.list(count, names.len(), 4)?;

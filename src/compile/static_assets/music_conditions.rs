@@ -1,9 +1,9 @@
 use super::binary::BinaryData;
 use super::game_object::{encode_inline_object_filter, write_model_conditions};
-use super::music::script_string_hash;
+use super::string_hash_value;
 use super::{
-    Marshaled, asset_reference, finite_number, sage_int, sage_time, significant_children,
-    text_value, validate_attributes, write_import,
+    Marshaled, asset_reference, finite_number, reference_value, sage_int, sage_time,
+    significant_children, validate_attributes, write_import,
 };
 use crate::compile::{SAGE_NS, invalid, required};
 use roxmltree::Node;
@@ -279,7 +279,7 @@ pub(super) fn compile(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> 
             Int => sage_int(value, name, path)?,
             Time => sage_time(value, name, path)?.to_bits(),
             Real => finite_number(value, name, path)?.to_bits(),
-            Hash => script_string_hash(value, name, path)?,
+            Hash => string_hash_value(value, name, path)?,
             Enum(values) => super::global_ui::enum_value(value, values, path)?,
             Flags(values) => super::ai_strategic::flags(value, values, name, path)?,
             Bool => {
@@ -354,7 +354,7 @@ fn write_child_reference(
         return Err(invalid(data.path, "expected a music script Condition"));
     }
     write_import(
-        text_value(condition, data.path)?,
+        reference_value(condition, data.path)?,
         BASE,
         offset,
         data,

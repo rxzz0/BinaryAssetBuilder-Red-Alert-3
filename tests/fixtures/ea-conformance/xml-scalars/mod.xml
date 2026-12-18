@@ -1,0 +1,36 @@
+<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+  <FontDefaultSetting id="p858fontpi" Name="Arial"><Size>1<?choice test?>6</Size><Settings AntiAliased="true"/></FontDefaultSetting>
+  <MultiplayerColor id="p858boolpi"><RGBColor/><RGBNightColor/><TooltipName>Test</TooltipName><AvailableInMetaGame>tr<?choice test?>ue</AvailableInMetaGame></MultiplayerColor>
+  <GameObject id="p858objpi"><DisplayName>GUI:<?choice test?>Thing</DisplayName><Body><PropBody id="Body"/></Body></GameObject>
+  <LogicCommandSet id="p858refpi"><Cmd>First<?choice test?>Second</Cmd></LogicCommandSet>
+  <W3DAnimation id="p858animpi" Hierarchy="ProbeHierarchy" NumFrames="2" FrameRate="10"><Channels><ChannelScalar Pivot="0" Type="XTranslation" FirstFrame="0"><Frame>1.<?choice test?>5</Frame><Frame>2</Frame></ChannelScalar></Channels></W3DAnimation>
+  <FontDefaultSetting id="p858fontcdata" Name="Arial"><Size>1<![CDATA[6]]></Size><Settings AntiAliased="true"/></FontDefaultSetting>
+  <MultiplayerColor id="p858boolcdata"><RGBColor/><RGBNightColor/><TooltipName>Test</TooltipName><AvailableInMetaGame>tr<![CDATA[ue]]></AvailableInMetaGame></MultiplayerColor>
+  <GameObject id="p858objcdata"><DisplayName>GUI:<![CDATA[Thing]]></DisplayName><Body><PropBody id="Body"/></Body></GameObject>
+  <LogicCommandSet id="p858refcdata"><Cmd>First<![CDATA[Second]]></Cmd></LogicCommandSet>
+  <W3DAnimation id="p858animcdata" Hierarchy="ProbeHierarchy" NumFrames="2" FrameRate="10"><Channels><ChannelScalar Pivot="0" Type="XTranslation" FirstFrame="0"><Frame>1.<![CDATA[5]]></Frame><Frame>2</Frame></ChannelScalar></Channels></W3DAnimation>
+  <FontDefaultSetting id="p858fontcomment" Name="Arial"><Size>1<!--comment-->6</Size><Settings AntiAliased="true"/></FontDefaultSetting>
+  <MultiplayerColor id="p858boolcomment"><RGBColor/><RGBNightColor/><TooltipName>Test</TooltipName><AvailableInMetaGame>tr<!--comment-->ue</AvailableInMetaGame></MultiplayerColor>
+  <GameObject id="p858objcomment"><DisplayName>GUI:<!--comment-->Thing</DisplayName><Body><PropBody id="Body"/></Body></GameObject>
+  <LogicCommandSet id="p858refcomment"><Cmd>First<!--comment-->Second</Cmd></LogicCommandSet>
+  <W3DAnimation id="p858animcomment" Hierarchy="ProbeHierarchy" NumFrames="2" FrameRate="10"><Channels><ChannelScalar Pivot="0" Type="XTranslation" FirstFrame="0"><Frame>1.<!--comment-->5</Frame><Frame>2</Frame></ChannelScalar></Channels></W3DAnimation>
+  <GameObject id="p859displaylead"><DisplayName><!--note-->ProbeName</DisplayName><DisplayNameTransformed><!--note-->ProbeName</DisplayNameTransformed><Body><PropBody id="Body"/></Body></GameObject>
+  <GameScriptList id="p859scriptlead"><ScriptSet><Script id="Select"><Action Type="Select"><ParameterList><ObjectTypeList><Object><!--note-->ProbeName</Object></ObjectTypeList></ParameterList></Action></Script></ScriptSet></GameScriptList>
+  <GameObject id="p859displaypi"><DisplayName><?choice test?>ProbeName</DisplayName><DisplayNameTransformed><?choice test?>ProbeName</DisplayNameTransformed><Body><PropBody id="Body"/></Body></GameObject>
+  <GameScriptList id="p859scriptpi"><ScriptSet><Script id="Select"><Action Type="Select"><ParameterList><ObjectTypeList><Object><?choice test?>ProbeName</Object></ObjectTypeList></ParameterList></Action></Script></ScriptSet></GameScriptList>
+  <GameObject id="p859displayboth"><DisplayName>Probe<!--note--><?choice test?>Name</DisplayName><DisplayNameTransformed>Probe<!--note--><?choice test?>Name</DisplayNameTransformed><Body><PropBody id="Body"/></Body></GameObject>
+  <GameScriptList id="p859scriptboth"><ScriptSet><Script id="Select"><Action Type="Select"><ParameterList><ObjectTypeList><Object>Probe<!--note--><?choice test?>Name</Object></ObjectTypeList></ParameterList></Action></Script></ScriptSet></GameScriptList>
+  <GameObject id="p859displayescaped"><DisplayName>Pro<!--note-->be&amp;Name</DisplayName><DisplayNameTransformed>Pro<!--note-->be&amp;Name</DisplayNameTransformed><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="p859displaybrackets"><DisplayName>]]<!--test-->></DisplayName><DisplayNameTransformed>]]<!--test-->></DisplayNameTransformed><Body><PropBody id="Body"/></Body></GameObject>
+  <MissionTemplate id="p859missionlead"><Prerequisite><!--note-->12</Prerequisite><AICommander Faction="Allies"/><IntroMovie FileName="Movie"/></MissionTemplate>
+  <MissionTemplate id="p859missionpi"><Prerequisite>1<?choice test?>2</Prerequisite><AICommander Faction="Allies"/><IntroMovie FileName="Movie"/></MissionTemplate>
+  <MissionTemplate id="p859missionempty"><Objective/><BonusObjective/><AICommander Faction="Allies"/><IntroMovie FileName="Movie"/></MissionTemplate>
+  <MissionTemplate id="p859missiontemplate"><PrerequisiteTemplate>Previous</PrerequisiteTemplate><AICommander Faction="Allies"/><IntroMovie FileName="Movie"/></MissionTemplate>
+  <MissionTemplate id="p859missionplain"><AICommander Faction="Allies"/><IntroMovie FileName="Movie"/></MissionTemplate>
+  <MissionTemplate id="p860prereq"><Prerequisite/><AICommander Faction="Allies"/><IntroMovie FileName="Movie"/></MissionTemplate>
+  <MissionTemplate id="p860comment"><Objective><!--note--></Objective><AICommander Faction="Allies"/><IntroMovie FileName="Movie"/></MissionTemplate>
+  <MissionTemplate id="p860repeat"><PrerequisiteTemplate>Previous</PrerequisiteTemplate><PrerequisiteTemplate>Next</PrerequisiteTemplate><AICommander Faction="Allies"/><IntroMovie FileName="Movie"/></MissionTemplate>
+  <MissionTemplate id="p860blank"><PrerequisiteTemplate/><AICommander Faction="Allies"/><IntroMovie FileName="Movie"/></MissionTemplate>
+  <MissionTemplate id="p860paired"><Objective></Objective><AICommander Faction="Allies"/><IntroMovie FileName="Movie"/></MissionTemplate>
+  <MissionTemplate id="p860space"><Objective> </Objective><AICommander Faction="Allies"/><IntroMovie FileName="Movie"/></MissionTemplate>
+</AssetDeclaration>

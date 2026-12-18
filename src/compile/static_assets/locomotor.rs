@@ -3,8 +3,8 @@ use super::binary::BinaryData;
 use super::fx_list::boolean;
 use super::game_object::{write_model_conditions, write_status_flags};
 use super::{
-    Marshaled, SAGE_NS, finite_number, has_content, invalid, percentage, sage_angle, sage_int,
-    sage_time, significant_children, text_value, validate_attributes, write_import,
+    Marshaled, SAGE_NS, finite_number, has_content, invalid, percentage, reference_value,
+    sage_angle, sage_int, sage_time, significant_children, validate_attributes, write_import,
 };
 use roxmltree::{Document, Node};
 use std::io;
@@ -296,7 +296,7 @@ fn write_bounce_reference(
     let start = data.allocate(BOUNCE_POINTER, 4)?;
     if has_content(node) {
         write_import(
-            text_value(node, data.path)?,
+            reference_value(node, data.path)?,
             BOUNCE_MAPPING,
             start,
             data,

@@ -1,5 +1,6 @@
 use super::binary::BinaryData;
 use super::fx_list::{boolean, validate_leaf};
+use super::string_attribute;
 use super::{
     Marshaled, finite_number, required_element, sage_uint, significant_children, text_value,
     validate_attributes,
@@ -89,11 +90,6 @@ fn string_asset<'a>(
     };
     data.string(4, string_attribute(node, name, path)?)?;
     Ok(data)
-}
-
-fn string_attribute<'a>(node: Node<'a, '_>, name: &str, path: &Path) -> io::Result<&'a str> {
-    node.attribute(name)
-        .ok_or_else(|| invalid(path, format!("missing {name} attribute")))
 }
 
 fn size_attribute(node: Node<'_, '_>, path: &Path) -> io::Result<u32> {

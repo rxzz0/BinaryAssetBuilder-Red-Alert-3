@@ -64,7 +64,10 @@ pub(super) fn environment(node: Node<'_, '_>, path: &Path) -> io::Result<Marshal
     )?;
     let mut data = payload(path, 156);
     let mut result = Marshaled::default();
-    for attribute in cloud.attributes() {
+    for attribute in cloud
+        .attributes()
+        .filter(|attribute| !attribute.value().is_empty())
+    {
         let offset = match attribute.name() {
             "CloudTexture" => 4,
             "DarkCloudTexture" => 8,

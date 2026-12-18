@@ -25,6 +25,21 @@ impl BinaryData<'_> {
         self.payload[offset..offset + 4].copy_from_slice(&word.to_le_bytes());
     }
 
+    // MoneyTransaction uses two SageUnsignedInt fields in every stream.
+    pub(super) fn money_transaction(
+        &mut self,
+        offset: usize,
+        node: roxmltree::Node<'_, '_>,
+    ) -> io::Result<()> {
+        const FIELDS: [&str; 2] = ["Account", "Amount"];
+        super::fx_list::validate_leaf(node, &FIELDS, self.path)?;
+        for (i, field) in FIELDS.into_iter().enumerate() {
+            let raw = super::required(node, field, self.path)?;
+            self.word(offset + i * 4, super::sage_uint(raw, field, self.path)?);
+        }
+        Ok(())
+    }
+
     pub(super) fn optional_word(&mut self, pointer: usize, value: u32) -> io::Result<()> {
         let offset = self.allocate(pointer, 4)?;
         self.word(offset, value);

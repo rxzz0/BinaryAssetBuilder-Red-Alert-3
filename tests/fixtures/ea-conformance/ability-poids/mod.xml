@@ -1,0 +1,27 @@
+<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+  <GameObject id="AbilityBase">
+    <Behaviors>
+      <ActivateModuleSpecialAbilityUpdate id="  " SpecialPowerTemplate="SpecialPowerTemplate:Go">
+        <SpecialPowerModules ModuleId=" " TriggerType="TARGET_OBJECT"/>
+        <SpecialPowerModules ModuleId="Fire"/>
+      </ActivateModuleSpecialAbilityUpdate>
+      <ReconstituteStateSpecialAbility id="Restore" UpdateModuleId="  " SpecialPowerTemplate="Return" LeavePositionFX="Old" ReturnPositionFX="FXList:New" PostReconstituteAttributeModifier="Bonus"/>
+      <ToggleStatusSpecialAbilityUpdate id="Toggle" SpecialPowerTemplate="Power">
+        <ToggleState AIUpdateModuleId=" "><SkirmishAiInfo ToggleHint="TOGGLE_DEFAULT"/><Module ModuleId="  "/></ToggleState>
+      </ToggleStatusSpecialAbilityUpdate>
+    </Behaviors>
+    <Body><PropBody id="Hull"/></Body>
+  </GameObject>
+  <GameObject id="AbilityChild" inheritFrom="AbilityBase">
+    <Behaviors>
+      <ActivateModuleSpecialAbilityUpdate id="  "><SpecialPowerModules ModuleId="Toggle"/></ActivateModuleSpecialAbilityUpdate>
+      <ReconstituteStateSpecialAbility id="Restore" UpdateModuleId=" " LeavePositionFX="" ReturnPositionFX="" PostReconstituteAttributeModifier=""/>
+      <ToggleStatusSpecialAbilityUpdate id="Toggle">
+        <ToggleState><SkirmishAiInfo ToggleHint="TOGGLE_DEFAULT"/><Module ModuleId=" "/></ToggleState>
+      </ToggleStatusSpecialAbilityUpdate>
+    </Behaviors>
+  </GameObject>
+  <GameObject id="Probe"><Behaviors><ActivateModuleSpecialAbilityUpdate id=" " SpecialPowerTemplate="Power"><SpecialPowerModules ModuleId=" "/></ActivateModuleSpecialAbilityUpdate></Behaviors><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="BodyProbe"><Body><PropBody id=" "/></Body></GameObject>
+  <GameObject id="Visual"><Draws><ScriptedModelDraw id=" "><ModelConditionState ParseCondStateType="PARSE_DEFAULT"><SubObject> A </SubObject></ModelConditionState></ScriptedModelDraw></Draws><Body><PropBody id="Body"/></Body></GameObject>
+</AssetDeclaration>

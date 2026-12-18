@@ -105,7 +105,7 @@ pub enum CustomData {
 
 /// Compiles a linked RA3 PC stream from AptUI declarations and their includes.
 pub fn compile_apt_ui(input: &Path, data_root: &Path) -> io::Result<CompiledStream> {
-    compile(input, data_root, None, ReferenceMode::Explicit)
+    compile(input, data_root, None, ReferenceMode::AptUi)
 }
 
 /// Compiles supported static XML assets against the SDK's precompiled streams.
@@ -138,6 +138,7 @@ pub fn compile_map(
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ReferenceMode {
+    AptUi,
     Explicit,
     SdkStatic,
     Implicit,
@@ -177,7 +178,7 @@ pub(crate) fn compile_apt_cached(
     data_root: &Path,
     cache: Option<&asset_cache::AssetCache>,
 ) -> io::Result<CompiledStream> {
-    compile_cached(input, data_root, None, ReferenceMode::Explicit, cache)
+    compile_cached(input, data_root, None, ReferenceMode::AptUi, cache)
 }
 
 fn compile_cached(
@@ -235,9 +236,9 @@ fn compile_with_source_references(
             })
         }
     } else {
-        let redirected_directory = match (reference_mode, reference_directory) {
-            (ReferenceMode::Implicit, _) => Some("AdditionalMaps"),
-            (_, None) => Some("AptUI"),
+        let redirected_directory = match reference_mode {
+            ReferenceMode::Implicit => Some("AdditionalMaps"),
+            ReferenceMode::AptUi => Some("AptUI"),
             _ => None,
         };
         redirected_directory
@@ -306,6 +307,9 @@ fn compile_with_source_references(
     } else {
         None
     };
+    let _audio_schema = game_object_schema
+        .as_deref()
+        .map(static_assets::SdkAudioTypes::set);
     let asset_cache = source_references
         .as_ref()
         .and_then(|references| references.cache.clone());
@@ -694,6 +698,17 @@ impl From<AssetId> for AssetReference {
 
 const BASE_ASSET_TYPE: u32 = 0x50c6_8ad4;
 const AUDIO_ASSET_TYPE: u32 = 0x4053_c714;
+const AUDIO_EVENT_TYPES: &[&str] = &[
+    "AudioEvent",
+    "AudioEventOverridable",
+    "Multisound",
+    "AmbientStream",
+    "DialogEvent",
+    "MusicTrack",
+    "MP3AmbientStream",
+    "MP3DialogEvent",
+    "MP3MusicTrack",
+];
 pub(crate) const RENDER_ASSET_TYPE: u32 = 0xb22f_87c9;
 const RENDER_ASSET_SUBTYPES: &[&str] = &["W3DContainer", "W3DMesh", "W3DCollisionBox"];
 const ART_W3X_TYPES: &[&str] = &[
@@ -875,17 +890,7 @@ impl AssetReference {
             std::sync::LazyLock::new(|| fast_hash(conquer_cards::BASE.as_bytes()));
         let subtypes: &[&str] = match (self.id.type_id, self.external_type) {
             (RENDER_ASSET_TYPE, _) => RENDER_ASSET_SUBTYPES,
-            (AUDIO_ASSET_TYPE, _) | (_, Some(AUDIO_ASSET_TYPE)) => &[
-                "AudioEvent",
-                "AudioEventOverridable",
-                "Multisound",
-                "AmbientStream",
-                "DialogEvent",
-                "MusicTrack",
-                "MP3AmbientStream",
-                "MP3DialogEvent",
-                "MP3MusicTrack",
-            ],
+            (AUDIO_ASSET_TYPE, _) | (_, Some(AUDIO_ASSET_TYPE)) => AUDIO_EVENT_TYPES,
             (kind, _) if kind == *TARGETING_COMPARE_TYPE => targeting_compare::TYPES,
             (kind, _) if kind == *SUBSYSTEM_SETTINGS_TYPE => subsystem_settings::TYPES,
             (kind, _) if kind == *CONQUER_CARD_TYPE => conquer_cards::TYPES,
@@ -1094,7 +1099,13 @@ impl Compiler<'_> {
                 {
                     let (id, _) = static_assets::declaration_id(node, path)?;
                     hashes.asset(node.tag_name().name(), id, path)?;
-                    if let Some(schema) = &self.game_object_schema {
+                    // For a derived GameObject, only the merged fields determine
+                    // which schema defaults actually enter the string hash stream.
+                    if let Some(schema) = &self.game_object_schema
+                        && (tentative
+                            || node.tag_name().name() != "GameObject"
+                            || node.attribute("inheritFrom").is_none())
+                    {
                         schema.collect_string_hashes(node, node.tag_name().name(), path, hashes)?;
                     }
                 }
@@ -1301,7 +1312,10 @@ impl Compiler<'_> {
             let (target, relative_mods_path) = match self.resolve_with_origin(path, source) {
                 Err(error)
                     if error.kind() == io::ErrorKind::NotFound
-                        && self.reference_mode == ReferenceMode::SdkStatic
+                        && matches!(
+                            self.reference_mode,
+                            ReferenceMode::AptUi | ReferenceMode::SdkStatic
+                        )
                         && matches!(kind, "all" | "instance") =>
                 {
                     let diagnostic = format!(
@@ -1545,9 +1559,13 @@ impl Compiler<'_> {
             }
             kind => {
                 let encode = || {
-                    static_assets::compile_asset_with_resolver(node, path, source, |value| {
-                        self.resolve(path, value)
-                    })
+                    static_assets::compile_asset_with_resolver(
+                        node,
+                        path,
+                        source,
+                        self.game_object_schema.as_deref(),
+                        |value| self.resolve(path, value),
+                    )
                 };
                 match self.cache() {
                     Some(cache) if kind != "TestTexture" => {
@@ -1935,7 +1953,7 @@ impl Compiler<'_> {
         }
     }
 
-    fn warn_implicit_references(&self, worldbuilder_ids: &HashSet<AssetId>) {
+    fn warn_missing_dependencies(&self, known_ids: &HashSet<AssetId>) {
         let assets: HashMap<_, _> = self.assets.iter().map(|asset| (asset.id, asset)).collect();
         let mut visited = HashSet::new();
         let mut reported = HashSet::new();
@@ -1958,7 +1976,7 @@ impl Compiler<'_> {
                         stack.push((target, target.references.iter()));
                     }
                 } else if reference.external_id(&self.external_ids).is_none()
-                    && reference.external_id(worldbuilder_ids).is_none()
+                    && reference.external_id(known_ids).is_none()
                     && reported.insert(reference.declared_id())
                 {
                     self.warn_missing_reference(asset, reference);
@@ -2019,9 +2037,7 @@ impl Compiler<'_> {
         worldbuilder: Option<&Manifest<'_>>,
         fix_map_assets: bool,
     ) -> io::Result<(CompiledStream, HashSet<AssetId>)> {
-        if self.assets.is_empty()
-            && (self.reference_directory.is_none() || self.reference_mode == ReferenceMode::Map)
-        {
+        if self.assets.is_empty() && self.reference_mode == ReferenceMode::Map {
             return Err(invalid(&self.root, "input contains no supported assets"));
         }
         if let Some(log) = &self.log {
@@ -2033,20 +2049,20 @@ impl Compiler<'_> {
             .map(|asset| (asset.id, asset))
             .collect();
         let worldbuilder_ids: HashSet<_> = worldbuilder_by_id.keys().copied().collect();
-        let warning_art_ids =
-            if self.reference_mode == ReferenceMode::SdkStatic && warnings_enabled() {
-                let unresolved_references = self
-                    .assets
-                    .iter()
-                    .flat_map(|asset| &asset.references)
-                    .filter(|reference| {
-                        reference.local_id(&self.ids).is_none()
-                            && reference.external_id(&self.external_ids).is_none()
-                    });
-                Some(sdk_art_ids(&self.root, unresolved_references)?)
-            } else {
-                None
-            };
+        if self.reference_mode == ReferenceMode::SdkStatic && warnings_enabled() {
+            let unresolved_references = self
+                .assets
+                .iter()
+                .flat_map(|asset| &asset.references)
+                .filter(|reference| {
+                    reference.local_id(&self.ids).is_none()
+                        && reference.external_id(&self.external_ids).is_none()
+                });
+            // Resolve warnings before stream sorting so duplicate missing references
+            // point to the first referring object in dependency order.
+            let art_ids = sdk_art_ids(&self.root, unresolved_references)?;
+            self.warn_missing_dependencies(&art_ids);
+        }
         if self.reference_mode == ReferenceMode::Implicit
             && self
                 .assets
@@ -2059,7 +2075,7 @@ impl Compiler<'_> {
                 })
         {
             if warnings_enabled() {
-                self.warn_implicit_references(&worldbuilder_ids);
+                self.warn_missing_dependencies(&worldbuilder_ids);
             }
             // Preserve stock reference resolution without hiding missing declared dependencies.
             let root = self.reference_directory.unwrap();
@@ -2094,13 +2110,6 @@ impl Compiler<'_> {
                 if let Some(local) = reference.local_id(&self.ids) {
                     resolved.push(local);
                     continue;
-                }
-                if let Some(art_ids) = &warning_art_ids
-                    && reference.external_id(&self.external_ids).is_none()
-                    && reference.external_id(art_ids).is_none()
-                    && deferred.insert(reference.declared_id())
-                {
-                    self.warn_missing_reference(asset, reference);
                 }
                 let Some(external) = reference
                     .external_id(&self.external_ids)
@@ -2376,7 +2385,17 @@ fn has_content(node: Node<'_, '_>) -> bool {
 fn required<'a>(node: Node<'a, '_>, name: &str, path: &Path) -> io::Result<&'a str> {
     node.attribute(name)
         .filter(|value| {
-            !value.trim().is_empty()
+            // ModuleData.id is a Poid. EA hashes spaces verbatim, including an
+            // all-space identifier. Keep ordinary asset IDs and other fields strict.
+            let module_id = name == "id"
+                && node.parent_element().is_some_and(|parent| {
+                    matches!(
+                        parent.tag_name().name(),
+                        "Behaviors" | "Body" | "Draws" | "AI" | "ClientUpdates" | "ClientBehaviors"
+                    )
+                });
+            !value.is_empty()
+                && (module_id || !value.trim().is_empty())
                 && value
                     .bytes()
                     .all(|byte| byte == b' ' || byte.is_ascii_graphic())
@@ -2562,6 +2581,38 @@ fn windows_1252(text: &str) -> Option<Cow<'_, [u8]>> {
         .map(Cow::Owned)
 }
 
+// XSD validation appends element defaults after any comments, before
+// both instance hashing and marshaling. Absent elements stay absent.
+fn element_default(node: Node<'_, '_>) -> Option<&'static str> {
+    match node.tag_name().name() {
+        name @ ("Buildable" | "ThingClass")
+            if node.parent_element()?.has_tag_name((SAGE_NS, "GameObject"))
+                && node.children().all(|n| {
+                    !n.is_element()
+                        && (!n.is_text() || is_xml_whitespace(n.text().unwrap_or_default()))
+                }) =>
+        {
+            Some(if name == "Buildable" {
+                "YES"
+            } else {
+                "UNSPECIFIED"
+            })
+        }
+        "Prerequisite" | "Objective" | "BonusObjective"
+            if node
+                .parent_element()?
+                .has_tag_name((SAGE_NS, "MissionTemplate"))
+                && node.children().all(|n| {
+                    !n.is_element()
+                        && (!n.is_text() || is_xml_whitespace(n.text().unwrap_or_default()))
+                }) =>
+        {
+            Some("-1")
+        }
+        _ => None,
+    }
+}
+
 fn write_xml(node: Node<'_, '_>, root: bool, xml: &mut String) {
     let input = node.document().input_text();
     let range = node.range();
@@ -2603,7 +2654,8 @@ fn write_xml(node: Node<'_, '_>, root: bool, xml: &mut String) {
         }
         xml.push_str("=\"uri:ea.com:eala:asset\"");
     }
-    if original.ends_with("/>") {
+    let default = element_default(node);
+    if default.is_none() && original.ends_with("/>") {
         xml.push_str(" />");
         return;
     }
@@ -2645,6 +2697,9 @@ fn write_xml(node: Node<'_, '_>, root: bool, xml: &mut String) {
             }
             _ => {}
         }
+    }
+    if let Some(value) = default {
+        escape_xml(value, false, xml);
     }
     xml.push_str("</");
     xml.push_str(name);

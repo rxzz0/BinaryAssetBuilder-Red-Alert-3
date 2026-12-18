@@ -1,0 +1,65 @@
+<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+  <GameObject id="Boundary" EvaEventSecondDamageFarFromFirstTimeoutMS="201">
+    <Behaviors>
+      <HeightDieUpdate id="Height" InitialDelay="201"/>
+      <OCLUpdate id="Spawn" MinDelay="201" MaxDelay="201"/>
+      <SpecialPower id="Weather" SpecialPowerTemplate="Storm" WeatherDuration="201"/>
+      <TransportContain id="Bus" ExitDelay="201" ThrowOutPassengersDelay="201"/>
+    </Behaviors>
+    <Body><PropBody id="Hull"/></Body>
+  </GameObject>
+  <GameObject id="Fraction" EvaEventSecondDamageFarFromFirstTimeoutMS="400.5ms">
+    <Behaviors>
+      <HeightDieUpdate id="Height" InitialDelay="400.5ms"/>
+      <OCLUpdate id="Spawn" MinDelay="400.5ms" MaxDelay="400.5ms"/>
+      <SpecialPower id="Weather" SpecialPowerTemplate="Storm" WeatherDuration="400.5ms"/>
+      <TransportContain id="Bus" ExitDelay="400.5ms" ThrowOutPassengersDelay="400.5ms"/>
+    </Behaviors>
+    <Body><PropBody id="Hull"/></Body>
+  </GameObject>
+  <GameObject id="Negative" EvaEventSecondDamageFarFromFirstTimeoutMS="-201">
+    <Behaviors>
+      <HeightDieUpdate id="Height" InitialDelay="-201"/>
+      <OCLUpdate id="Spawn" MinDelay="-201" MaxDelay="-201"/>
+      <SpecialPower id="Weather" SpecialPowerTemplate="Storm" WeatherDuration="-201"/>
+      <TransportContain id="Bus" ExitDelay="-201" ThrowOutPassengersDelay="-201"/>
+    </Behaviors>
+    <Body><PropBody id="Hull"/></Body>
+  </GameObject>
+  <GameObject id="Hex" EvaEventSecondDamageFarFromFirstTimeoutMS="0x191">
+    <Behaviors>
+      <HeightDieUpdate id="Height" InitialDelay="0x191"/>
+      <OCLUpdate id="Spawn" MinDelay="0x191" MaxDelay="0x191"/>
+      <SpecialPower id="Weather" SpecialPowerTemplate="Storm" WeatherDuration="0x191"/>
+      <TransportContain id="Bus" ExitDelay="0x191" ThrowOutPassengersDelay="0x191"/>
+    </Behaviors>
+    <Body><PropBody id="Hull"/></Body>
+  </GameObject>
+  <GameObject id="Exponent" EvaEventSecondDamageFarFromFirstTimeoutMS="1e3">
+    <Behaviors>
+      <HeightDieUpdate id="Height" InitialDelay="1e3"/>
+      <OCLUpdate id="Spawn" MinDelay="1e3" MaxDelay="1e3"/>
+      <SpecialPower id="Weather" SpecialPowerTemplate="Storm" WeatherDuration="1e3"/>
+      <TransportContain id="Bus" ExitDelay="1e3" ThrowOutPassengersDelay="1e3"/>
+    </Behaviors>
+    <Body><PropBody id="Hull"/></Body>
+  </GameObject>
+  <GameObject id="Parent">
+    <Body><PropBody id="Hull"/></Body>
+    <ClientUpdates>
+      <BeaconClientUpdate id="Pulse" RadarPulseDuration="15"/>
+      <LargeGroupAudioClientUpdate id="Sounds"><Key>A</Key><Key>B</Key></LargeGroupAudioClientUpdate>
+      <LaserUpdate id="Beam" ParticleSystemId="Start"/>
+    </ClientUpdates>
+    <ClientBehaviors><AnimationSoundClientBehavior id="Noise"><Sound Animation="Run" Sound="Foot" Frame="3"/></AnimationSoundClientBehavior></ClientBehaviors>
+  </GameObject>
+  <GameObject id="Child" inheritFrom="Parent" xmlns:xai="uri:ea.com:eala:asset:instance">
+    <ClientUpdates>
+      <BeaconClientUpdate id="Pulse" xai:joinAction="2"/>
+      <LargeGroupAudioClientUpdate id="Sounds" xai:joinAction="0"><Key>C</Key></LargeGroupAudioClientUpdate>
+      <RadarMarkerClientUpdate xai:insertPosition=" top " id="Ping" TypeName="Signal"/>
+    </ClientUpdates>
+    <ClientBehaviors><AnimationSoundClientBehavior id="Noise" xai:joinAction="1"><Sound Animation="Walk" Sound="Step" Frame="5"/></AnimationSoundClientBehavior></ClientBehaviors>
+  </GameObject>
+  <GameObject id="Grandchild" inheritFrom="Child" xmlns:xai="uri:ea.com:eala:asset:instance"><ClientUpdates><LaserUpdate id="Beam" xai:joinAction="Remove"/><LargeGroupAudioClientUpdate id="Sounds" xai:joinAction="Replace"><Key>Last</Key></LargeGroupAudioClientUpdate></ClientUpdates></GameObject>
+</AssetDeclaration>

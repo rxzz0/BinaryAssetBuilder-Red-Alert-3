@@ -1,8 +1,7 @@
 use super::super::binary::BinaryData;
 use super::super::global_ui::enum_value;
 use super::super::{
-    Marshaled, fast_hash, finite_number, sage_time, significant_children, text_value,
-    validate_attributes,
+    Marshaled, finite_number, reference_value, sage_time, significant_children, validate_attributes,
 };
 use crate::compile::{SAGE_NS, invalid, required};
 use roxmltree::Node;
@@ -174,7 +173,10 @@ pub(in crate::compile::static_assets) fn compile(
     }
     for (index, name) in VOICES.into_iter().enumerate() {
         if let Some(value) = node.attribute(name) {
-            data.optional_word(0x104 + index * 4, fast_hash(value.as_bytes()))?;
+            data.optional_word(
+                0x104 + index * 4,
+                super::super::string_hash_value(value, name, path)?,
+            )?;
         }
     }
     data.word(
@@ -207,7 +209,7 @@ pub(in crate::compile::static_assets) fn compile(
             return Err(invalid(path, "unexpected special power child"));
         }
         let ordinal = super::passive_area::reference(
-            text_value(child, path)?,
+            reference_value(child, path)?,
             "PlayerTech",
             path,
             &mut out.references,

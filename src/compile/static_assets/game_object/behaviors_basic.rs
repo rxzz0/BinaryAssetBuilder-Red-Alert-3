@@ -1,7 +1,7 @@
 use super::super::binary::BinaryData;
 use super::super::tokenized::{Entry, Table, Target};
 use super::super::{
-    AssetReference, asset_reference, fast_hash, finite_number, hash_name, percentage, sage_time,
+    AssetReference, asset_reference, finite_number, hash_name, percentage, sage_time,
     significant_children, validate_attributes,
 };
 use super::draws::{boolean, fields};
@@ -25,7 +25,13 @@ pub(super) fn module_base(
     update: bool,
 ) -> io::Result<Entry> {
     data.word(start, kind);
-    data.word(start + 4, hash_name(required(node, "id", data.path)?));
+    // EA permits anonymous client updates and writes a zero Poid. The GameObject
+    // verifier still requires IDs for behaviors, bodies, AI and draws.
+    if node.attribute("id").is_some()
+        || !node.parent_element().is_some_and(|p| p.has_tag_name((SAGE_NS, "ClientUpdates")))
+    {
+        data.word(start + 4, hash_name(required(node, "id", data.path)?));
+    }
     let module = Table::record(vec![
         Entry::new(0x19b0_42a0, 0x23e6_50b8, Target::Data(start)),
         Entry::new(0x8cdc_9898, 0xbdf0_7965, Target::Data(start + 4)),
@@ -1217,7 +1223,23 @@ fn bridge_builder(
     }
     let start = data.allocate(pointer, 0x34)?;
     let mut entries = vec![module_base(node, KIND, start, data, true)?];
-    for (name, field_type, offset, optional) in fields {
+    // Allocate pointers in layout order, but assign ordinals in source order.
+    let mut ordinals = [0; 11];
+    for attr in node.attributes() {
+        if let Some(index) = fields
+            .iter()
+            .position(|&(name, kind, _, _)| kind == OBJECT_REF && name == attr.name())
+        {
+            ordinals[index] = super::passive_area::reference(
+                attr.value(),
+                "GameObject",
+                path,
+                references,
+                reference_types,
+            )?;
+        }
+    }
+    for (index, (name, field_type, offset, optional)) in fields.into_iter().enumerate() {
         let value = if name == "DamageNeighborSegementsAtHealthPercent" {
             node.attribute(name).or(Some("66.66666"))
         } else if optional {
@@ -1230,13 +1252,7 @@ fn bridge_builder(
         };
         let target = if let Some(value) = value {
             let word = match field_type {
-                OBJECT_REF => super::passive_area::reference(
-                    value,
-                    "GameObject",
-                    path,
-                    references,
-                    reference_types,
-                )?,
+                OBJECT_REF => ordinals[index],
                 _ if name == "DamageNeighborSegementsAtHealthPercent" => {
                     percentage(value, name, path)?.to_bits()
                 }
@@ -1712,7 +1728,7 @@ pub(super) fn encode(
         let start = data.allocate(pointer, 12)?;
         let parent = module_base(node, KIND, start, data, false)?;
         let template = super::passive_area::reference(
-            required(node, "InvisibilityTemplate", path)?,
+            super::super::required_reference(node, "InvisibilityTemplate", path)?,
             "InvisibilityTemplate",
             path,
             references,
@@ -2290,7 +2306,7 @@ pub(super) fn encode(
             &["id", "SpecialPowerTemplate", "OnAvailableEvaEvent"],
             path,
         )?;
-        required(node, "SpecialPowerTemplate", path)?;
+        super::super::required_reference(node, "SpecialPowerTemplate", path)?;
         if has_content(node) {
             return Err(invalid(path, "unexpected PlayerPowerManager content"));
         }
@@ -2435,7 +2451,7 @@ pub(super) fn encode(
         return Ok(Some((kind, inherited(0xa50d_729a, behavior))));
     }
     if kind == 0xfa6a_c8b6 {
-        let name = required(node, "EventListName", data.path)?;
+        let name = super::super::string_attribute(node, "EventListName", data.path)?;
         data.string(offset + 8, name)?;
         return Ok(Some((
             kind,
@@ -2447,10 +2463,15 @@ pub(super) fn encode(
     }
     let update = inherited(0x2900_211d, inherited(0xa50d_729a, behavior));
     if kind == 0xc0a1_e43d {
-        let value = required(node, "StanceTemplate", data.path)?;
-        references.push(asset_reference(value, "StanceTemplate", data.path)?.into());
-        reference_types.push(fast_hash(b"StanceTemplate"));
-        data.word(offset + 8, references.len() as u32);
+        let value = node.attribute("StanceTemplate").unwrap_or_default();
+        let ordinal = super::passive_area::reference(
+            value,
+            "StanceTemplate",
+            data.path,
+            references,
+            reference_types,
+        )?;
+        data.word(offset + 8, ordinal);
         return Ok(Some((
             kind,
             Table::record(vec![
@@ -2558,34 +2579,20 @@ fn stealth_detector_update(
         .collect();
     validate_attributes(node, &allowed, path)?;
     let start = data.allocate(pointer, 0x9c)?;
-    for (name, _, offset) in &FIELDS[5..9] {
-        let value = super::passive_area::reference(
-            node.attribute(*name).unwrap_or(""),
-            "FXParticleSystemTemplate",
-            path,
-            references,
-            reference_types,
-        )?;
-        data.word(start + offset, value);
+    for attr in node.attributes() {
+        let Some(&(_, kind, offset)) = FIELDS.iter().find(|field| field.0 == attr.name()) else {
+            continue;
+        };
+        let ty = match kind {
+            AUDIO => "BaseAudioEventInfo",
+            PARTICLE => "FXParticleSystemTemplate",
+            0x4aba_1f29 => "UpgradeTemplate",
+            _ => continue,
+        };
+        let ordinal =
+            super::passive_area::reference(attr.value(), ty, path, references, reference_types)?;
+        data.word(start + offset, ordinal);
     }
-    for (name, _, offset) in &FIELDS[3..5] {
-        let value = super::audio_reference(
-            node.attribute(*name).unwrap_or(""),
-            path,
-            references,
-            reference_types,
-        )?;
-        data.word(start + offset, value);
-    }
-    let upgrade = super::passive_area::reference(
-        node.attribute("RequiredUpgrade").unwrap_or(""),
-        "UpgradeTemplate",
-        path,
-        references,
-        reference_types,
-    )?;
-    data.word(start + 0x94, upgrade);
-
     for &(name, kind, offset) in FIELDS {
         let address = start + offset;
         match kind {
@@ -2599,7 +2606,7 @@ fn stealth_detector_update(
             ),
             BOOL => data.payload[address] = boolean(node, name, false, path)?,
             0x1a29_33aa => {
-                if let Some(bone) = node.attribute(name).filter(|value| !value.is_empty()) {
+                if let Some(bone) = node.attribute(name) {
                     data.string(address, bone)?;
                 }
             }
@@ -2729,7 +2736,7 @@ fn emotion_tracker(
             return Err(invalid(path, "unexpected EmotionTrackerUpdate content"));
         }
         validate_attributes(child, &[], path)?;
-        let value = super::super::text_value(child, path)?;
+        let value = super::super::reference_value(child, path)?;
         emotions.push(super::passive_area::reference(
             value,
             "EmotionTemplate",

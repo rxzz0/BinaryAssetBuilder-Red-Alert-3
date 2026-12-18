@@ -1,6 +1,6 @@
 use super::super::binary::BinaryData;
 use super::super::tokenized::Table;
-use super::super::{finite_number, has_content, sage_uint, validate_attributes};
+use super::super::{duration_frames, finite_number, has_content, validate_attributes};
 use super::behaviors_basic::module_base;
 use super::draws::{boolean, fields};
 use crate::compile::invalid;
@@ -41,12 +41,8 @@ pub(super) fn encode(
         path,
     )?;
     data.word(start + 8, height.to_bits());
-    let delay_ms = sage_uint(
-        node.attribute("InitialDelay").unwrap_or("0"),
-        "InitialDelay",
-        path,
-    )?;
-    data.word(start + 0xc, delay_ms.div_ceil(200));
+    let delay = duration_frames(node.attribute("InitialDelay").unwrap_or("0"));
+    data.word(start + 0xc, delay);
     for (name, _, offset) in BOOL_FIELDS {
         data.payload[start + offset] = boolean(node, name, false, path)?;
     }

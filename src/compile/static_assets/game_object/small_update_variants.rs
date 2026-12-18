@@ -1,7 +1,7 @@
 use super::super::binary::BinaryData;
 use super::super::tokenized::{Entry, Table, Target};
 use super::super::{
-    AssetReference, finite_number, sage_int, sage_time, sage_uint, significant_children,
+    AssetReference, duration_frames, finite_number, sage_int, sage_time, significant_children,
     validate_attributes,
 };
 use super::behaviors_basic::{encode_die_mux, module_base};
@@ -116,8 +116,8 @@ pub(super) fn encode(
             )?;
             data.word(start + 8, ordinal);
             for (field, offset) in [("MinDelay", 12), ("MaxDelay", 16)] {
-                let millis = sage_uint(node.attribute(field).unwrap_or("0"), field, path)?;
-                data.word(start + offset, millis.div_ceil(200));
+                let frames = duration_frames(node.attribute(field).unwrap_or("0"));
+                data.word(start + offset, frames);
             }
             data.word(
                 start + 20,

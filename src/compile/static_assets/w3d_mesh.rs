@@ -1,8 +1,8 @@
 use super::binary::BinaryData;
 use super::global_ui::enum_value;
 use super::{
-    Marshaled, asset_reference, finite_number, required_element, significant_children, text_value,
-    validate_attributes,
+    Marshaled, asset_reference, finite_number, reference_text, required_element,
+    significant_children, text_value, validate_attributes,
 };
 use crate::compile::{SAGE_NS, has_content, invalid, required};
 use roxmltree::Node;
@@ -135,13 +135,12 @@ pub(super) fn container(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled
             _ => return Err(invalid(path, "RenderObject requires Mesh or CollisionBox")),
         };
         end(children, path)?;
-        render_reference(
-            text_value(reference, path)?,
-            kind,
-            offset + 12,
-            &mut data,
-            &mut result,
-        )?;
+        validate_attributes(reference, &[], path)?;
+        let value = reference_text(reference, path)?;
+        if !value.is_ascii() {
+            return Err(invalid(path, format!("invalid {kind} reference {value:?}")));
+        }
+        render_reference(&value, kind, offset + 12, &mut data, &mut result)?;
     }
     finish(data, result)
 }

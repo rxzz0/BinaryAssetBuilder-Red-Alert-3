@@ -1,8 +1,8 @@
 use super::super::binary::BinaryData;
 use super::super::tokenized::{Entry, Table, Target};
 use super::super::{
-    AssetReference, finite_number, hash_name, required_element, significant_children, text_value,
-    validate_attributes,
+    AssetReference, finite_number, hash_name, reference_value, required_element,
+    significant_children, validate_attributes,
 };
 use super::behaviors_basic::{base, inherited};
 use super::draws::boolean;
@@ -120,7 +120,7 @@ fn encode_particles(
         if !child.has_tag_name((SAGE_NS, "ParticleSys")) {
             return Err(invalid(path, "unexpected StreamDraw ParticleSystems child"));
         }
-        let value = text_value(child, path)?;
+        let value = reference_value(child, path)?;
         let ordinal = reference(
             value,
             "FXParticleSystemTemplate",

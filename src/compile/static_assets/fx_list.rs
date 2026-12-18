@@ -475,7 +475,8 @@ fn import(
         let value = value.split_once('\\').map_or(value, |(name, _)| name);
         let reference = asset_reference(value, kind, data.path)?;
         out.references.push(reference.into());
-        out.reference_types.push(reference.type_id);
+        out.reference_types
+            .push(crate::hash::fast_hash(kind.as_bytes()));
         out.imports.push(offset as u32);
         data.word(offset, out.references.len() as u32);
     }

@@ -1,8 +1,7 @@
 use super::super::binary::BinaryData;
 use super::super::tokenized::{Entry, Table, Target};
 use super::super::{
-    AssetReference, asset_reference, fast_hash, hash_name, sage_int, significant_children,
-    validate_attributes,
+    AssetReference, asset_reference, hash_name, sage_int, significant_children, validate_attributes,
 };
 use super::draws::write_model_conditions;
 use crate::compile::{SAGE_NS, has_content, invalid, required};
@@ -276,8 +275,8 @@ impl AudioEncoder<'_, '_> {
             path,
         )?;
         require_empty(node, path)?;
-        required(node, "Sound", path)?;
-        required(node, "Animation", path)?;
+        super::super::required_reference(node, "Sound", path)?;
+        super::super::required_reference(node, "Animation", path)?;
         for attribute in node.attributes() {
             let value = attribute.value();
             match attribute.name() {
@@ -286,10 +285,13 @@ impl AudioEncoder<'_, '_> {
                     self.data.word(start, sound);
                 }
                 "Animation" => {
-                    let plain = value.split_once('\\').map_or(value, |(name, _)| name);
-                    let animation = asset_reference(plain, "W3DAnimation", path)?;
-                    self.reference_types.push(animation.type_id);
-                    self.data.word(start + 12, animation.instance_id);
+                    let id = super::super::weak_reference_id(
+                        value,
+                        "W3DAnimation",
+                        path,
+                        self.reference_types,
+                    )?;
+                    self.data.word(start + 12, id);
                 }
                 _ => {}
             }
@@ -542,9 +544,9 @@ impl AudioEncoder<'_, '_> {
                 let offset = first + index * 12;
                 validate_attributes(child, &["Sound", "EvaEvent", "Name"], self.data.path)?;
                 require_empty(child, self.data.path)?;
-                let name = required(child, "Name", self.data.path)?;
+                let name_hash = super::super::string_hash_attribute(child, "Name", self.data.path)?;
                 let parent = self.sound_or_eva(child, offset)?;
-                self.data.word(offset + 8, fast_hash(name.as_bytes()));
+                self.data.word(offset + 8, name_hash);
                 items.push((
                     0,
                     Target::Table(Table::record(vec![
@@ -584,14 +586,11 @@ impl AudioEncoder<'_, '_> {
             path,
         )?;
         require_empty(node, path)?;
-        let target = required(node, "TargetObject", path)?;
-        let target = target.split_once('\\').map_or(target, |(name, _)| name);
-        let target = asset_reference(target, "GameObject", path)?;
+        let target = super::super::required_reference(node, "TargetObject", path)?;
         self.data.word(
             start + 8,
             audio_type(node, AudioType::ObjectSpecificVoice, path)?,
         );
-        self.data.word(start + 12, target.instance_id);
 
         // EA gathers strong and weak references in XML attribute order.
         let mut sound = Entry::named("Sound", SOUND, Target::Null);
@@ -602,7 +601,15 @@ impl AudioEncoder<'_, '_> {
                     let event = self.reference(attribute.value(), "EvaEvent")?;
                     self.data.word(start + 4, event);
                 }
-                "TargetObject" => self.reference_types.push(target.type_id),
+                "TargetObject" => {
+                    let id = super::super::weak_reference_id(
+                        target,
+                        "GameObject",
+                        path,
+                        self.reference_types,
+                    )?;
+                    self.data.word(start + 12, id);
+                }
                 _ => {}
             }
         }
@@ -687,28 +694,26 @@ pub(in crate::compile::static_assets) fn audio_reference(
     reference_types: &mut Vec<u32>,
 ) -> io::Result<u32> {
     let kind = "BaseAudioEventInfo";
-    let name = value.split_once('\\').map_or(value, |(name, _)| name);
-    if name.trim().is_empty() {
+    let Some((prefix, name)) = super::super::audio_reference_parts(value, kind, path)? else {
         return Ok(0);
-    }
-    let reference = match name.trim().split_once(':') {
-        Some((
-            kind @ ("AudioEvent"
-            | "AudioEventOverridable"
-            | "Multisound"
-            | "AmbientStream"
-            | "DialogEvent"
-            | "MusicTrack"
-            | "MP3AmbientStream"
-            | "MP3DialogEvent"
-            | "MP3MusicTrack"),
-            _,
-        )) => asset_reference(name, kind, path)?.into(),
-        Some((_, plain)) => {
-            asset_reference(name, kind, path)?;
-            asset_reference(plain, "AudioEvent", path)?.with_external_type(kind)
+    };
+    let reference = match prefix {
+        "" | "BaseAudioEventInfo" => {
+            super::super::parsed_audio_reference("AudioEvent", name).with_external_type(kind)
         }
-        None => asset_reference(name, "AudioEvent", path)?.with_external_type(kind),
+        _ if crate::compile::AUDIO_EVENT_TYPES.contains(&prefix)
+            || super::super::sdk_audio_subtype(prefix, kind) =>
+        {
+            super::super::parsed_audio_reference(prefix, name).into()
+        }
+        _ => {
+            return Err(invalid(
+                path,
+                format!(
+                    "invalid {kind} reference {value:?}: {prefix:?} is not a supported audio event type"
+                ),
+            ));
+        }
     };
     references.push(reference);
     reference_types.push(super::super::fast_hash(kind.as_bytes()));

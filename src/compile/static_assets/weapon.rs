@@ -110,7 +110,7 @@ pub(super) fn compile(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> 
     while let Some(child) =
         children.next_if(|child| child.has_tag_name((SAGE_NS, "IncompatibleAttributeModifier")))
     {
-        let value = super::text_value(child, path)?;
+        let value = super::reference_value(child, path)?;
         modifiers.push(nugget_reference(
             Some(value),
             "AttributeModifier",
@@ -381,11 +381,7 @@ fn encode_root_attributes(
         };
         let word = match kind.as_str() {
             "SageBool" => {
-                data.payload[offset] = match raw.trim() {
-                    "true" | "1" => 1,
-                    "false" | "0" => 0,
-                    _ => return Err(invalid(path, format!("invalid WeaponTemplate {name}"))),
-                };
+                data.payload[offset] = super::sage_bool(raw, name, path)?;
                 continue;
             }
             "xs:string" => {
@@ -400,11 +396,7 @@ fn encode_root_attributes(
             "Angle" => sage_angle(raw, name, path)?.to_bits(),
             "Time" => sage_time(raw, name, path)?.to_bits(),
             "Percentage" => percentage(raw, name, path)?.to_bits(),
-            "SageInt" => {
-                raw.trim()
-                    .parse::<i32>()
-                    .map_err(|_| invalid(path, format!("invalid {name}")))? as u32
-            }
+            "SageInt" => super::sage_int(raw, name, path)?,
             "WeaponFlagsBitFlags" => weapon_flags(raw, 0, path)?,
             "WeaponAffectsBitFlags" => weapon_flags(raw, 1, path)?,
             "WeaponAntiBitFlags" => weapon_anti_flags(raw, path)?,
@@ -713,12 +705,7 @@ fn simple_effect(
             Percentage => (0x6458_64f3, percentage(raw, name, path)?.to_bits()),
             Angle => (0x4e16_ea4d, sage_angle(raw, name, path)?.to_bits()),
             Time => (0x9986_69e8, sage_time(raw, name, path)?.to_bits()),
-            Integer => (
-                0x23e6_50b8,
-                raw.trim()
-                    .parse::<i32>()
-                    .map_err(|_| invalid(path, format!("invalid {name}")))? as u32,
-            ),
+            Integer => (0x23e6_50b8, super::sage_int(raw, name, path)?),
             Boolean => (
                 0x77e3_f4f7,
                 u32::from(flag(node, name, raw == "true", path)?),
@@ -1034,11 +1021,8 @@ fn fire_on_objects(
         if !fire {
             break;
         }
-        data.payload[start + offset] = match node.attribute(name).unwrap_or(default).trim() {
-            "true" | "1" => 1,
-            "false" | "0" => 0,
-            _ => return Err(invalid(path, format!("invalid {name}"))),
-        };
+        data.payload[start + offset] =
+            super::sage_bool(node.attribute(name).unwrap_or(default), name, path)?;
     }
     if let Some(value) = node
         .attribute("Weapon")
@@ -1166,13 +1150,14 @@ fn fire_on_objects(
         return Ok(Table::record(fields));
     }
     if let Some(filter) = contained_filter {
-        let max = node
-            .attribute("MaxUnitsToDamage")
-            .unwrap_or("100")
-            .trim()
-            .parse::<i32>()
-            .map_err(|_| invalid(path, "invalid MaxUnitsToDamage"))?;
-        data.word(start + 0x98, max as u32);
+        data.word(
+            start + 0x98,
+            super::sage_int(
+                node.attribute("MaxUnitsToDamage").unwrap_or("100"),
+                "MaxUnitsToDamage",
+                path,
+            )?,
+        );
         return Ok(Table::record(vec![
             Entry::new(1, 0xc0f5_3e99, Target::Table(Table::record(damage))),
             Entry::named("MaxUnitsToDamage", 0x23e6_50b8, Target::Data(start + 0x98)),
@@ -1273,9 +1258,7 @@ fn encode_damage_scalars(
 fn flag(node: Node<'_, '_>, name: &str, default: bool, path: &Path) -> io::Result<u8> {
     match node.attribute(name).map(str::trim) {
         None => Ok(u8::from(default)),
-        Some("true" | "1") => Ok(1),
-        Some("false" | "0") => Ok(0),
-        _ => Err(invalid(path, format!("invalid {name}"))),
+        Some(value) => super::sage_bool(value, name, path),
     }
 }
 
@@ -1439,10 +1422,11 @@ fn projectile_children<'a, 'input: 'a>(
     let barrel = if let Some(child) =
         children.next_if(|child| child.has_tag_name((SAGE_NS, "SpecificBarrelOverride")))
     {
-        let value = super::text_value(child, path)?
-            .trim()
-            .parse::<i32>()
-            .map_err(|_| invalid(path, "invalid SpecificBarrelOverride"))?;
+        let value = super::sage_int(
+            super::text_value(child, path)?,
+            "SpecificBarrelOverride",
+            path,
+        )?;
         let offset = data.allocate(start + 0x40, 4)?;
         data.word(offset, value as u32);
         Target::Data(offset)

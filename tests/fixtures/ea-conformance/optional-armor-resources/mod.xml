@@ -1,0 +1,33 @@
+<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+  <ArmorTemplate id="p855empty"><Armor/></ArmorTemplate>
+  <ArmorTemplate id="p855damage"><Armor Damage="CRUSH"/></ArmorTemplate>
+  <ArmorTemplate id="p855percent"><Armor Percent="75%"/></ArmorTemplate>
+  <ArmorTemplate id="p855decimal"><Armor Damage="FORCE" Percent="12.5%"/></ArmorTemplate>
+  <ArmorTemplate id="p855zero"><Armor Damage="FORCE" Percent="0%"/></ArmorTemplate>
+  <ArmorTemplate id="p855bare"><Armor Percent="50"/></ArmorTemplate>
+  <ArmorTemplate id="p855neg"><Armor Percent="-5%"/></ArmorTemplate>
+  <ArmorTemplate id="p855mixed" Default="90%"><Armor/><Armor Percent="50%"/><Armor Damage="CRUSH"/></ArmorTemplate>
+  <PlayerTemplate id="p856hex" ResourceModifierValueList="0x10 0x0000000A 3"><PreferredColor/><PreferredCampaignRadarColor/></PlayerTemplate>
+  <PlayerTemplate id="p856zero" ResourceModifierValueList="0.0 2"><PreferredColor/><PreferredCampaignRadarColor/></PlayerTemplate>
+  <PlayerTemplate id="p856big" ResourceModifierValueList="4294967296 1"><PreferredColor/><PreferredCampaignRadarColor/></PlayerTemplate>
+  <PlayerTemplate id="p856mixed" ResourceModifierValueList="0xFF 0.0 4294967296"><PreferredColor/><PreferredCampaignRadarColor/></PlayerTemplate>
+  <PlayerTemplate id="p856spaces" ResourceModifierValueList="  1   2  "><PreferredColor/><PreferredCampaignRadarColor/></PlayerTemplate>
+  <PlayerTemplate id="p856empty" ResourceModifierValueList=""><PreferredColor/><PreferredCampaignRadarColor/></PlayerTemplate>
+  <PlayerTemplate id="p856tab" ResourceModifierValueList="1&#x9;2"><PreferredColor/><PreferredCampaignRadarColor/></PlayerTemplate>
+  <PlayerTemplate id="p856line" ResourceModifierValueList="1&#xA;2"><PreferredColor/><PreferredCampaignRadarColor/></PlayerTemplate>
+  <GameObject id="p857costhigh"><ObjectResourceInfo><BuildCost Account="0x1" Amount="2147483648"/></ObjectResourceInfo><Body><PropBody id="Body"/></Body></GameObject>
+  <PlayerTemplate id="p857moneyhigh" MaxMpBeacons="0x10" InitialTechPoints="2147483648"><PreferredColor/><PreferredCampaignRadarColor/><StartingMoney Account="0x1" Amount="2147483648"/><MoneyCap Account="0x1" Amount="2147483648"/></PlayerTemplate>
+  <GameObject id="p857deposithigh"><Behaviors><AutoDepositUpdate id="D"><InitialCaptureBonus Account="0x1" Amount="2147483648"/><Deposit Account="0x1" Amount="2147483648"/><ResourceCap Account="0x1" Amount="2147483648"/></AutoDepositUpdate></Behaviors><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="p857costmax"><ObjectResourceInfo><BuildCost Account="0x1" Amount="4294967295"/></ObjectResourceInfo><Body><PropBody id="Body"/></Body></GameObject>
+  <PlayerTemplate id="p857moneymax" MaxMpBeacons="0x10" InitialTechPoints="4294967295"><PreferredColor/><PreferredCampaignRadarColor/><StartingMoney Account="0x1" Amount="4294967295"/><MoneyCap Account="0x1" Amount="4294967295"/></PlayerTemplate>
+  <GameObject id="p857depositmax"><Behaviors><AutoDepositUpdate id="D"><InitialCaptureBonus Account="0x1" Amount="4294967295"/><Deposit Account="0x1" Amount="4294967295"/><ResourceCap Account="0x1" Amount="4294967295"/></AutoDepositUpdate></Behaviors><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="p857costover"><ObjectResourceInfo><BuildCost Account="0x1" Amount="4294967296"/></ObjectResourceInfo><Body><PropBody id="Body"/></Body></GameObject>
+  <PlayerTemplate id="p857moneyover" MaxMpBeacons="0x10" InitialTechPoints="4294967296"><PreferredColor/><PreferredCampaignRadarColor/><StartingMoney Account="0x1" Amount="4294967296"/><MoneyCap Account="0x1" Amount="4294967296"/></PlayerTemplate>
+  <GameObject id="p857depositover"><Behaviors><AutoDepositUpdate id="D"><InitialCaptureBonus Account="0x1" Amount="4294967296"/><Deposit Account="0x1" Amount="4294967296"/><ResourceCap Account="0x1" Amount="4294967296"/></AutoDepositUpdate></Behaviors><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="p857costhex"><ObjectResourceInfo><BuildCost Account="0x1" Amount="0x80000000"/></ObjectResourceInfo><Body><PropBody id="Body"/></Body></GameObject>
+  <PlayerTemplate id="p857moneyhex" MaxMpBeacons="0x10" InitialTechPoints="0x80000000"><PreferredColor/><PreferredCampaignRadarColor/><StartingMoney Account="0x1" Amount="0x80000000"/><MoneyCap Account="0x1" Amount="0x80000000"/></PlayerTemplate>
+  <GameObject id="p857deposithex"><Behaviors><AutoDepositUpdate id="D"><InitialCaptureBonus Account="0x1" Amount="0x80000000"/><Deposit Account="0x1" Amount="0x80000000"/><ResourceCap Account="0x1" Amount="0x80000000"/></AutoDepositUpdate></Behaviors><Body><PropBody id="Body"/></Body></GameObject>
+  <GameObject id="p857costzero"><ObjectResourceInfo><BuildCost Account="0x1" Amount="0.0"/></ObjectResourceInfo><Body><PropBody id="Body"/></Body></GameObject>
+  <PlayerTemplate id="p857moneyzero" MaxMpBeacons="0x10" InitialTechPoints="0.0"><PreferredColor/><PreferredCampaignRadarColor/><StartingMoney Account="0x1" Amount="0.0"/><MoneyCap Account="0x1" Amount="0.0"/></PlayerTemplate>
+  <GameObject id="p857depositzero"><Behaviors><AutoDepositUpdate id="D"><InitialCaptureBonus Account="0x1" Amount="0.0"/><Deposit Account="0x1" Amount="0.0"/><ResourceCap Account="0x1" Amount="0.0"/></AutoDepositUpdate></Behaviors><Body><PropBody id="Body"/></Body></GameObject>
+</AssetDeclaration>

@@ -1,6 +1,8 @@
 use super::binary::BinaryData;
 use super::global_ui::enum_value;
-use super::{Marshaled, asset_reference, sage_time, significant_children, validate_attributes};
+use super::{
+    Marshaled, asset_reference, sage_time, significant_children, validate_attributes, write_import,
+};
 use crate::compile::{SAGE_NS, invalid};
 use roxmltree::Node;
 use std::io;
@@ -119,13 +121,9 @@ pub(super) fn compile(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> 
             continue;
         }
         if let Some((_, kind, offset)) = REFERENCES.iter().copied().find(|field| field.0 == name) {
-            let id = reference(value, kind, path)?;
-            result.reference_types.push(id.type_id);
-            result.references.push(id.into());
-            binary.word(offset, result.references.len() as u32);
-            result.imports.push(offset as u32);
+            write_import(value, kind, offset, &mut binary, &mut result)?;
         } else if name == "UseObjectTemplateForCostDiscount" {
-            let id = reference(value, "GameObject", path)?;
+            let id = asset_reference(value, "GameObject", path)?;
             result.reference_types.push(id.type_id);
             binary.word(0x64, id.instance_id);
         }
@@ -151,13 +149,4 @@ pub(super) fn compile(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> 
     result.payload = binary.payload;
     result.relocations = binary.relocations;
     Ok(result)
-}
-
-fn reference<'a>(
-    value: &'a str,
-    kind: &'a str,
-    path: &Path,
-) -> io::Result<super::ParsedReference<'a>> {
-    let name = value.split_once('\\').map_or(value, |(name, _)| name);
-    asset_reference(name, kind, path)
 }

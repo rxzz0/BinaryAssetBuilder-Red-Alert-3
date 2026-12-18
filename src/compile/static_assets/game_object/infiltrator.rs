@@ -2,8 +2,7 @@ use super::super::binary::BinaryData;
 use super::super::global_ui::enum_value;
 use super::super::tokenized::{Entry, Table, Target};
 use super::super::{
-    AssetReference, asset_reference, fast_hash, finite_number, hash_name, sage_time,
-    validate_attributes,
+    AssetReference, asset_reference, finite_number, hash_name, sage_time, validate_attributes,
 };
 use super::behaviors_basic::{base, inherited};
 use super::draws::boolean;
@@ -121,7 +120,7 @@ pub(super) fn encode(
     ] {
         data.word(
             start + offset,
-            fast_hash(node.attribute(name).unwrap_or(default).as_bytes()),
+            super::super::string_hash_value(node.attribute(name).unwrap_or(default), name, path)?,
         );
     }
     let amount = finite_number(node.attribute("Amount").unwrap_or("0"), "Amount", path)?;
@@ -157,7 +156,8 @@ pub(super) fn encode(
         .iter()
         .filter(|&&(name, _, _, _)| node.attribute(name).is_none())
         .map(|&(_, kind, default, offset)| (default, kind, offset));
-    let mut filters = [None; 2];
+    // An explicitly empty optional filter still points to a zero ordinal.
+    let mut filters = ["UnitFilter", "StructureFilter"].map(|name| node.attribute(name).map(|_| 0));
     for (value, kind, offset) in explicit.chain(defaults) {
         if value.trim().is_empty() {
             continue;

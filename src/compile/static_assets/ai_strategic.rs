@@ -3,8 +3,8 @@ use super::binary::BinaryData;
 use super::fx_list::validate_leaf;
 use super::global_ui::{filter_reference_types, kind_of_flags, object_filter};
 use super::{
-    Marshaled, asset_reference, finite_number, hash_name, required_element, sage_time,
-    significant_children, validate_attributes,
+    Marshaled, finite_number, hash_name, required_element, sage_time, significant_children,
+    validate_attributes,
 };
 use crate::compile::{SAGE_NS, has_content, invalid, required};
 use roxmltree::{Document, Node};
@@ -67,7 +67,7 @@ pub(super) fn state_name(node: Node<'_, '_>, path: &Path) -> io::Result<Marshale
         &mut binary,
         &mut data,
         4,
-        required(node, "State", path)?,
+        super::required_reference(node, "State", path)?,
         "AIStrategicStateDefinition",
     )?;
     binary.string(8, name)?;
@@ -138,9 +138,7 @@ pub(super) fn compile(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> 
         ("ExecutionCompleteFeedbackKey", 44),
     ] {
         if let Some(value) = node.attribute(field) {
-            let bytes = crate::compile::windows_1252(value)
-                .ok_or_else(|| invalid(path, format!("invalid {field}")))?;
-            binary.optional_word(offset, crate::hash::asset_string_hash(&bytes))?;
+            binary.optional_word(offset, super::string_hash_value(value, field, path)?)?;
         }
     }
     let mut children = significant_children(node);
@@ -166,7 +164,7 @@ pub(super) fn compile(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> 
             &mut binary,
             &mut data,
             offset,
-            required(target, "TargetHeuristic", path)?,
+            super::required_reference(target, "TargetHeuristic", path)?,
             "AITargetingHeuristic",
         )?;
         binary.word(
@@ -424,7 +422,7 @@ fn write_team(
         binary,
         data,
         offset + 96,
-        required(node, "MicroManager", path)?,
+        super::required_reference(node, "MicroManager", path)?,
         "AIMicroManagerData",
     )?;
     binary.word(
@@ -495,9 +493,9 @@ fn write_team(
             return Err(invalid(path, "unexpected content in AI CreateUnits"));
         }
         let offset = first + 16 * index;
-        let id = asset_reference(required(unit, "UnitName", path)?, "GameObject", path)?;
-        data.reference_types.push(id.type_id);
-        binary.word(offset + 8, id.instance_id);
+        let name = super::required_reference(unit, "UnitName", path)?;
+        let id = super::weak_reference_id(name, "GameObject", path, &mut data.reference_types)?;
+        binary.word(offset + 8, id);
         for (name, relative) in [("MinUnits", 0), ("MaxUnits", 4), ("ExperienceLevel", 12)] {
             binary.word(
                 offset + relative,
@@ -523,28 +521,10 @@ fn write_import(
     value: &str,
     kind: &str,
 ) -> io::Result<()> {
-    let id = asset_reference(value, kind, binary.path)?;
-    data.reference_types.push(id.type_id);
-    data.references.push(id.into());
-    data.imports.push(offset as u32);
-    binary.word(offset, data.references.len() as u32);
-    Ok(())
+    super::write_import(value, kind, offset, binary, data)
 }
 
-fn uint(value: &str, name: &str, path: &Path) -> io::Result<u32> {
-    value
-        .trim()
-        .parse()
-        .map_err(|_| invalid(path, format!("invalid {name}")))
-}
-
-fn int(value: &str, name: &str, path: &Path) -> io::Result<u32> {
-    value
-        .trim()
-        .parse::<i32>()
-        .map(|number| number as u32)
-        .map_err(|_| invalid(path, format!("invalid {name}")))
-}
+use super::{sage_int as int, sage_uint as uint};
 
 pub(super) fn enum_index(
     value: &str,
@@ -579,9 +559,7 @@ pub(super) fn boolean_bytes(
     for (index, (name, default)) in fields.iter().enumerate() {
         let value = match node.attribute(*name).map(str::trim) {
             None => *default,
-            Some("true" | "1") => true,
-            Some("false" | "0") => false,
-            _ => return Err(invalid(path, format!("invalid {name}"))),
+            Some(value) => super::sage_bool(value, name, path)? != 0,
         };
         bits |= u32::from(value) << (8 * index);
     }

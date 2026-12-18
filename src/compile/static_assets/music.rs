@@ -1,14 +1,14 @@
 use super::binary::BinaryData;
 use super::fx_list::{boolean, validate_leaf};
 use super::{
-    Marshaled, asset_reference, declaration_id, encode_words, sage_int, sage_time,
-    significant_children, text_value, validate_attributes, write_import,
+    Marshaled, asset_reference, declaration_id, encode_words, reference_value, sage_int, sage_time,
+    significant_children, validate_attributes, write_import,
 };
 use crate::compile::{
     CompiledAsset, Compiler, SAGE_NS, escape_xml, has_content, hash_source_bytes, hash_source_file,
     hash_xml, invalid, memory_stream_hash, required, warning,
 };
-use crate::hash::asset_string_hash;
+
 use roxmltree::{Document, Node};
 use std::collections::HashMap;
 use std::fs;
@@ -34,7 +34,7 @@ pub(super) fn palette(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> 
         if !track.has_tag_name((SAGE_NS, "Track")) {
             return Err(invalid(path, "expected a MusicPalette Track"));
         }
-        let value = text_value(track, path)?;
+        let value = reference_value(track, path)?;
         if !value.trim().is_empty() {
             write_import(
                 value,
@@ -74,12 +74,12 @@ pub(super) fn script_track(node: Node<'_, '_>, path: &Path) -> io::Result<Marsha
     };
     let mut result = Marshaled::default();
     if let Some(key) = node.attribute("TrackTypeKey").filter(|key| !key.is_empty()) {
-        data.word(4, script_string_hash(key, "TrackTypeKey", path)?);
+        data.word(4, super::string_hash_value(key, "TrackTypeKey", path)?);
     }
     for (name, offset) in [("Level", 8), ("Priority", 12)] {
         data.word(offset, sage_int(required(node, name, path)?, name, path)?);
     }
-    required(node, "Track", path)?;
+    super::required_reference(node, "Track", path)?;
     for attribute in node.attributes() {
         let value = attribute.value();
         let (kind, offset) = match attribute.name() {
@@ -115,12 +115,6 @@ pub(super) fn script_track(node: Node<'_, '_>, path: &Path) -> io::Result<Marsha
         data.payload[32 + index] = boolean(node, name, default, path)?;
     }
     Ok(data.finish(result))
-}
-
-pub(super) fn script_string_hash(value: &str, field: &str, path: &Path) -> io::Result<u32> {
-    let bytes = crate::compile::windows_1252(value)
-        .ok_or_else(|| invalid(path, format!("{field} must use Windows-1252")))?;
-    Ok(asset_string_hash(&bytes))
 }
 
 pub(in crate::compile) struct Header {
@@ -457,26 +451,7 @@ pub(super) fn event_set(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled
         "SCRIPT" => 1,
         _ => return Err(invalid(path, "invalid Pathfinder event set category")),
     };
-    let mut data = Marshaled::default();
-    let mut words = vec![0, category, 0, 0];
-    for event in significant_children(node) {
-        if !event.has_tag_name((SAGE_NS, "Event")) {
-            return Err(invalid(path, "expected an Event in PathMusicEventSet"));
-        }
-        let id = asset_reference(text_value(event, path)?, EVENT, path)?;
-        data.references.push(id.into());
-        data.reference_types.push(id.type_id);
-        data.imports.push((4 * words.len()) as u32);
-        words.push(data.references.len() as u32);
-    }
-    if !data.references.is_empty() {
-        words[2] = data.references.len() as u32;
-        words[3] = 16;
-        data.relocations.extend([12, u32::MAX]);
-        data.imports.push(u32::MAX);
-    }
-    data.payload = encode_words(words);
-    Ok(data)
+    super::reference_list(node, path, "Event", EVENT, vec![0, category])
 }
 
 fn append_attribute(xml: &mut String, name: &str, value: &str) {
@@ -570,19 +545,15 @@ pub(super) fn dynamic_state_set(node: Node<'_, '_>, path: &Path) -> io::Result<M
 
 pub(super) fn dynamic_transition(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> {
     validate_attributes(node, &["id", "DestinationState"], path)?;
-    let state = asset_reference(
-        required(node, "DestinationState", path)?,
-        DYNAMIC_STATE,
-        path,
-    )?;
+    let state = super::required_reference(node, "DestinationState", path)?;
     let mut data = BinaryData {
         payload: vec![0; 12],
         relocations: Vec::new(),
         path,
     };
-    data.word(4, state.instance_id);
     let mut result = Marshaled::default();
-    result.reference_types.push(state.type_id);
+    let id = super::weak_reference_id(state, DYNAMIC_STATE, path, &mut result.reference_types)?;
+    data.word(4, id);
     let mut children = significant_children(node);
     let condition = children
         .next()
@@ -590,7 +561,7 @@ pub(super) fn dynamic_transition(node: Node<'_, '_>, path: &Path) -> io::Result<
         .filter(|_| children.next().is_none())
         .ok_or_else(|| invalid(path, "expected one Pathfinder transition Condition"))?;
     write_import(
-        text_value(condition, path)?,
+        reference_value(condition, path)?,
         super::music_conditions::BASE,
         8,
         &mut data,
@@ -614,7 +585,7 @@ fn write_reference_list(
             return Err(invalid(data.path, format!("expected a Pathfinder {name}")));
         }
         write_import(
-            text_value(child, data.path)?,
+            reference_value(child, data.path)?,
             target,
             start + 4 * index,
             data,

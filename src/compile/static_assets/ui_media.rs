@@ -2,7 +2,7 @@ use super::binary::BinaryData;
 use super::fx_list::{boolean, validate_leaf};
 use super::global_ui::enum_value;
 use super::{
-    Marshaled, sage_int, significant_children, text_value, validate_attributes, write_import,
+    Marshaled, reference_value, sage_int, significant_children, validate_attributes, write_import,
 };
 use crate::compile::{SAGE_NS, invalid, required};
 use roxmltree::Node;
@@ -114,7 +114,7 @@ pub(super) fn image_sequence(node: Node<'_, '_>, path: &Path) -> io::Result<Mars
             return Err(invalid(path, "expected an ImageSequence Image element"));
         }
         write_import(
-            text_value(frame, path)?,
+            reference_value(frame, path)?,
             "PackedTextureImage",
             start + index * 4,
             &mut data,
@@ -185,7 +185,7 @@ fn write_bootup_item(
         .is_some_and(|child| child.has_tag_name((SAGE_NS, "RandomTexture")))
     {
         let texture = children.next().expect("peeked RandomTexture");
-        textures.push(text_value(texture, path)?);
+        textures.push(reference_value(texture, path)?);
     }
     let start = data.list(offset + 12, textures.len(), 4)?;
     for (index, texture) in textures.into_iter().enumerate() {

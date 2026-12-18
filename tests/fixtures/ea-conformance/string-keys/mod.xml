@@ -1,0 +1,33 @@
+<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+  <AIPersonalityDefinition id="directiveempty" PersonalityType="Probe"><StrategicDirectiveFeedback StrategicDirective="Assault" Event="Complete" FeedbackKey=""/><CountAsStructureForBuildPurposesFilter/></AIPersonalityDefinition>
+  <AIPersonalityDefinition id="skirmempty" PersonalityType="Probe"><SkirmishGameEventFeedback Event="Lost" FeedbackKey=""/><CountAsStructureForBuildPurposesFilter/></AIPersonalityDefinition>
+  <AIPersonalityDefinition id="entryempty" PersonalityType="Probe"><CountAsStructureForBuildPurposesFilter/><FeedbackEntry FeedbackKey=""/></AIPersonalityDefinition>
+  <GameObject id="luaempty"><Behaviors><LUAEventList id="ModuleTag_Test" EventListName=""/></Behaviors><Body><ImmortalBody id="ModuleTag_Body" MaxHealth="1"/></Body></GameObject>
+  <GameObject id="soundempty"><Body><ImmortalBody id="Body" MaxHealth="1"/></Body><ClientBehaviors><RandomSoundSelectorClientBehavior id="Sound"><AudioArrayVoice><NamedEntry Name="" /></AudioArrayVoice></RandomSoundSelectorClientBehavior></ClientBehaviors></GameObject>
+  <AIPersonalityDefinition id="directiveaccent" PersonalityType="Probe"><StrategicDirectiveFeedback StrategicDirective="Assault" Event="Complete" FeedbackKey="Al&#233;"/><CountAsStructureForBuildPurposesFilter/></AIPersonalityDefinition>
+  <AIPersonalityDefinition id="skirmaccent" PersonalityType="Probe"><SkirmishGameEventFeedback Event="Lost" FeedbackKey="Al&#233;"/><CountAsStructureForBuildPurposesFilter/></AIPersonalityDefinition>
+  <AIPersonalityDefinition id="entryaccent" PersonalityType="Probe"><CountAsStructureForBuildPurposesFilter/><FeedbackEntry FeedbackKey="Al&#233;"/></AIPersonalityDefinition>
+  <GameObject id="luaaccent"><Behaviors><LUAEventList id="ModuleTag_Test" EventListName="Al&#233;"/></Behaviors><Body><ImmortalBody id="ModuleTag_Body" MaxHealth="1"/></Body></GameObject>
+  <GameObject id="soundaccent"><Body><ImmortalBody id="Body" MaxHealth="1"/></Body><ClientBehaviors><RandomSoundSelectorClientBehavior id="Sound"><AudioArrayVoice><NamedEntry Name="Al&#233;" /></AudioArrayVoice></RandomSoundSelectorClientBehavior></ClientBehaviors></GameObject>
+  <AIPersonalityDefinition id="directiveupper" PersonalityType="Probe"><StrategicDirectiveFeedback StrategicDirective="Assault" Event="Complete" FeedbackKey="CAF&#201;"/><CountAsStructureForBuildPurposesFilter/></AIPersonalityDefinition>
+  <AIPersonalityDefinition id="skirmupper" PersonalityType="Probe"><SkirmishGameEventFeedback Event="Lost" FeedbackKey="CAF&#201;"/><CountAsStructureForBuildPurposesFilter/></AIPersonalityDefinition>
+  <AIPersonalityDefinition id="entryupper" PersonalityType="Probe"><CountAsStructureForBuildPurposesFilter/><FeedbackEntry FeedbackKey="CAF&#201;"/></AIPersonalityDefinition>
+  <GameObject id="luaupper"><Behaviors><LUAEventList id="ModuleTag_Test" EventListName="CAF&#201;"/></Behaviors><Body><ImmortalBody id="ModuleTag_Body" MaxHealth="1"/></Body></GameObject>
+  <GameObject id="soundupper"><Body><ImmortalBody id="Body" MaxHealth="1"/></Body><ClientBehaviors><RandomSoundSelectorClientBehavior id="Sound"><AudioArrayVoice><NamedEntry Name="CAF&#201;" /></AudioArrayVoice></RandomSoundSelectorClientBehavior></ClientBehaviors></GameObject>
+  <AIPersonalityDefinition id="directivesingle" PersonalityType="Probe"><StrategicDirectiveFeedback StrategicDirective="Assault" Event="Complete" FeedbackKey="&#252;"/><CountAsStructureForBuildPurposesFilter/></AIPersonalityDefinition>
+  <AIPersonalityDefinition id="skirmsingle" PersonalityType="Probe"><SkirmishGameEventFeedback Event="Lost" FeedbackKey="&#252;"/><CountAsStructureForBuildPurposesFilter/></AIPersonalityDefinition>
+  <AIPersonalityDefinition id="entrysingle" PersonalityType="Probe"><CountAsStructureForBuildPurposesFilter/><FeedbackEntry FeedbackKey="&#252;"/></AIPersonalityDefinition>
+  <GameObject id="luasingle"><Behaviors><LUAEventList id="ModuleTag_Test" EventListName="&#252;"/></Behaviors><Body><ImmortalBody id="ModuleTag_Body" MaxHealth="1"/></Body></GameObject>
+  <GameObject id="soundsingle"><Body><ImmortalBody id="Body" MaxHealth="1"/></Body><ClientBehaviors><RandomSoundSelectorClientBehavior id="Sound"><AudioArrayVoice><NamedEntry Name="&#252;" /></AudioArrayVoice></RandomSoundSelectorClientBehavior></ClientBehaviors></GameObject>
+  <GameObject id="engineerempty"><Behaviors><EngineerContain NameOfVoiceToUseForFriendlyEnter="" id="Behavior"/></Behaviors><Body><ImmortalBody id="Body" MaxHealth="1"/></Body></GameObject>
+  <GameObject id="infilempty"><Behaviors><InfiltratorContain NameOfVoiceToUseForHostileEnter="" id="Behavior"/></Behaviors><Body><ImmortalBody id="Body" MaxHealth="1"/></Body></GameObject>
+  <GameObject id="invisempty"><Behaviors><InvisibilityUpdate InvisibilityTemplate="ProbeStealth" NamedVoiceNameToUseAsVoiceMoveToStealthyArea="" id="Behavior"><RequiresNearbyObjectFilter/></InvisibilityUpdate></Behaviors><Body><ImmortalBody id="Body" MaxHealth="1"/></Body></GameObject>
+  <SpecialPowerTemplate TargetType="OBJECT" id="powerempty" NameOfVoiceNameToUseAsInitiateIntendToDoVoice=""/>
+  <GameObject id="engineeraccent"><Behaviors><EngineerContain NameOfVoiceToUseForFriendlyEnter="Al&#233;" id="Behavior"/></Behaviors><Body><ImmortalBody id="Body" MaxHealth="1"/></Body></GameObject>
+  <GameObject id="infilaccent"><Behaviors><InfiltratorContain NameOfVoiceToUseForHostileEnter="Al&#233;" id="Behavior"/></Behaviors><Body><ImmortalBody id="Body" MaxHealth="1"/></Body></GameObject>
+  <GameObject id="invisaccent"><Behaviors><InvisibilityUpdate InvisibilityTemplate="ProbeStealth" NamedVoiceNameToUseAsVoiceMoveToStealthyArea="Al&#233;" id="Behavior"><RequiresNearbyObjectFilter/></InvisibilityUpdate></Behaviors><Body><ImmortalBody id="Body" MaxHealth="1"/></Body></GameObject>
+  <SpecialPowerTemplate TargetType="OBJECT" id="poweraccent" NameOfVoiceNameToUseAsInitiateIntendToDoVoice="Al&#233;"/>
+  <AssetReportTable id="reportempty"><AssetReport Id="" Type="GameObject" AssetSize="4"><Reference Id="Test" Type=""/></AssetReport></AssetReportTable>
+  <AssetReportTable id="reportaccent"><AssetReport Id="Al&#233;" Type="GameObject" AssetSize="4"><Reference Id="Test" Type="Al&#233;"/></AssetReport></AssetReportTable>
+  <InvisibilityTemplate id="ProbeStealth"/>
+</AssetDeclaration>

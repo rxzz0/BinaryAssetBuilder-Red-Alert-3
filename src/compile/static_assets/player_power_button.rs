@@ -5,7 +5,7 @@ use super::ability_buttons::{
 use super::binary::BinaryData;
 use super::fx_list::validate_leaf;
 use super::{Marshaled, asset_reference, finite_number, validate_attributes, write_import};
-use crate::compile::{invalid, required};
+use crate::compile::invalid;
 use roxmltree::Node;
 use std::{io, path::Path};
 
@@ -38,7 +38,7 @@ pub(super) fn compile(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> 
     };
     let mut out = Marshaled::default();
     write_import(
-        required(node, "SpecialPower", path)?,
+        super::required_reference(node, "SpecialPower", path)?,
         "SpecialPowerTemplate",
         4,
         &mut data,
@@ -46,7 +46,7 @@ pub(super) fn compile(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> 
     )?;
     let start = data.allocate(8, size)?;
     data.word(start, kind);
-    let state = required(variant, "StateData", path)?;
+    let state = super::required_reference(variant, "StateData", path)?;
     if kind == 0 {
         validate_leaf(variant, &["StateData"], path)?;
         write_import(state, STATE_KIND, start + 4, &mut data, &mut out)?;

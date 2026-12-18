@@ -37,7 +37,7 @@ pub(super) fn definition(node: Node<'_, '_>, path: &Path) -> io::Result<Marshale
         sage_int(node.attribute("Maximum").unwrap_or("0"), "Maximum", path)?,
     );
     write_import(
-        required(node, attribute, path)?,
+        super::required_reference(node, attribute, path)?,
         target,
         12,
         &mut data,
@@ -48,7 +48,7 @@ pub(super) fn definition(node: Node<'_, '_>, path: &Path) -> io::Result<Marshale
     } else {
         validate_leaf(node, &fields, path)?;
         if attribute == "Power" {
-            data.string(16, required(node, "Side", path)?)?;
+            data.string(16, super::string_attribute(node, "Side", path)?)?;
         }
     }
     Ok(data.finish(out))
@@ -73,7 +73,7 @@ fn write_unit_definition(
         validate_leaf(upgrade, &["Upgrade", "Cost"], path)?;
         let offset = start + index * 8;
         write_import(
-            required(upgrade, "Upgrade", path)?,
+            super::required_reference(upgrade, "Upgrade", path)?,
             "UpgradeTemplate",
             offset,
             data,
@@ -125,11 +125,11 @@ pub(super) fn deck(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> {
         path,
     };
     let mut out = Marshaled::default();
-    data.string(4, required(node, "DisplayName", path)?)?;
+    data.string(4, super::string_attribute(node, "DisplayName", path)?)?;
     if let Some(description) = node.attribute("Description") {
         data.string(12, description)?;
     }
-    data.string(20, required(node, "Side", path)?)?;
+    data.string(20, super::string_attribute(node, "Side", path)?)?;
     let start = data.list(28, cards.len(), 4)?;
     for (index, card) in cards.into_iter().enumerate() {
         write_deck_card(card, start + index * 4, &mut data, &mut out)?;
@@ -148,7 +148,13 @@ fn write_deck_card(
     if card.has_tag_name((SAGE_NS, "Structure")) || card.has_tag_name((SAGE_NS, "Power")) {
         validate_leaf(card, &["Card"], path)?;
         let start = data.allocate(pointer, 8)?;
-        return write_import(required(card, "Card", path)?, BASE, start + 4, data, out);
+        return write_import(
+            super::required_reference(card, "Card", path)?,
+            BASE,
+            start + 4,
+            data,
+            out,
+        );
     }
     if !card.has_tag_name((SAGE_NS, "Unit")) {
         return Err(invalid(
@@ -159,7 +165,13 @@ fn write_deck_card(
     validate_attributes(card, &["Card", "Count", "Veterancy"], path)?;
     let start = data.allocate(pointer, 24)?;
     data.word(start, 0x32a7_1db0);
-    write_import(required(card, "Card", path)?, BASE, start + 4, data, out)?;
+    write_import(
+        super::required_reference(card, "Card", path)?,
+        BASE,
+        start + 4,
+        data,
+        out,
+    )?;
     data.word(
         start + 8,
         sage_int(card.attribute("Count").unwrap_or("1"), "Count", path)?,
@@ -179,7 +191,7 @@ fn write_deck_card(
         }
         validate_leaf(upgrade, &["Upgrade"], path)?;
         write_import(
-            required(upgrade, "Upgrade", path)?,
+            super::required_reference(upgrade, "Upgrade", path)?,
             "UpgradeTemplate",
             start + index * 4,
             data,
