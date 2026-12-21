@@ -1,6 +1,6 @@
 //! AssetMerger interchange files used by SDK mods for precompiled overrides.
 
-use super::{CompiledAsset, fast_hash, invalid, read_with_context};
+use super::{CompiledAsset, decode_windows_1252, fast_hash, invalid, read_with_context};
 use crate::manifest::AssetId;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
@@ -139,10 +139,14 @@ fn parse_asset(path: &Path, mut bytes: &[u8]) -> io::Result<CompiledAsset> {
             .into()
         })
         .collect();
-    let name =
-        read_name(&mut bytes).ok_or_else(|| invalid(path, "invalid precompiled asset name"))?;
-    let source =
-        read_name(&mut bytes).ok_or_else(|| invalid(path, "invalid precompiled asset source"))?;
+    let name = read_name(&mut bytes)
+        .filter(|name| name.is_ascii())
+        .ok_or_else(|| invalid(path, "invalid precompiled asset name"))?;
+    let name = std::str::from_utf8(name).expect("ASCII is UTF-8");
+    // EA AssetMerger copies source bytes verbatim, so Windows-1252 paths such as art:\xe4rrow.w3x pass.
+    let source = read_name(&mut bytes)
+        .map(decode_windows_1252)
+        .ok_or_else(|| invalid(path, "invalid precompiled asset source"))?;
     let (kind, instance) = name
         .split_once(':')
         .filter(|(kind, instance)| {
@@ -179,7 +183,7 @@ fn parse_asset(path: &Path, mut bytes: &[u8]) -> io::Result<CompiledAsset> {
         type_hash,
         instance_hash,
         name: name.to_owned(),
-        source: source.to_owned(),
+        source,
         payload: payload.to_vec(),
         relocations: relocations.to_vec(),
         imports: imports.to_vec(),
@@ -191,17 +195,10 @@ fn parse_asset(path: &Path, mut bytes: &[u8]) -> io::Result<CompiledAsset> {
     })
 }
 
-fn read_name<'a>(bytes: &mut &'a [u8]) -> Option<&'a str> {
+fn read_name<'a>(bytes: &mut &'a [u8]) -> Option<&'a [u8]> {
     let [length] = words::<1>(bytes)?;
     let name = take(bytes, length as usize)?;
-    if name.is_empty()
-        || !name
-            .iter()
-            .all(|byte| byte.is_ascii() && !byte.is_ascii_control())
-    {
-        return None;
-    }
-    std::str::from_utf8(name).ok()
+    (!name.is_empty() && !name.iter().any(u8::is_ascii_control)).then_some(name)
 }
 
 fn words<const N: usize>(bytes: &mut &[u8]) -> Option<[u32; N]> {
@@ -264,6 +261,15 @@ mod tests {
             asset.id
         );
         assert!(parse_asset(path, &bytes[..bytes.len() - 1]).is_err());
+
+        // EA AssetMerger accepts Windows-1252 sources (\xe4 = ä); names stay ASCII.
+        let at = bytes.windows(4).position(|w| w == b"test").unwrap();
+        bytes[at + 1] = 0xe4;
+        assert_eq!(
+            parse_asset(path, &bytes).unwrap().source,
+            "art:t\u{e4}st.w3x"
+        );
+        bytes[at + 1] = b'e';
         bytes.push(0);
         assert!(parse_asset(path, &bytes).is_err());
     }

@@ -53,6 +53,7 @@ pub(super) struct MapInputs<'a> {
     pub(super) worldbuilder: &'a Manifest<'a>,
     pub(super) schema: io::Result<Option<Arc<Schema>>>,
     pub(super) terrain_tiles: terrain_atlas::TileCache,
+    pub(super) source_files: super::SourceFiles,
 }
 
 pub(super) struct ConfiguredMapDirectory {
@@ -108,7 +109,8 @@ pub fn compile_sdk_maps_with_options(
     skip_precompiled: bool,
     options: MapBuildOptions<'_>,
 ) -> io::Result<usize> {
-    let version = normalize_map_version(options.map_version.unwrap_or("_mod"))?;
+    // Like EA's BuildMap.bat, write map.bin/imp/manifest/relo unless a map version is given.
+    let version = normalize_map_version(options.map_version.unwrap_or(""))?;
     let mut priority = MapPriority::default();
     let mut compiled = 0;
     let mut has_config = false;
@@ -445,6 +447,7 @@ fn build_maps(
         worldbuilder: &worldbuilder,
         schema: fs::canonicalize(sdk_root).and_then(|root| load_sdk_schema(&root)),
         terrain_tiles: terrain_atlas::TileCache::new(references),
+        source_files: super::SourceFiles::default(),
     };
     let next = AtomicUsize::new(0);
     let results: Vec<OnceLock<_>> = (0..jobs.len()).map(|_| OnceLock::new()).collect();

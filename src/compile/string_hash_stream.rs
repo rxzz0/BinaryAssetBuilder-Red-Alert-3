@@ -9,7 +9,7 @@ use std::io;
 use std::path::Path;
 
 const TYPE_ID: u32 = 0x11e5_cf64;
-const TYPE_HASH: u32 = 0xebfe_c3eb;
+pub(super) const TYPE_HASH: u32 = 0xebfe_c3eb;
 const TABLES: [(&str, u32); 4] = [
     ("INSTANCEID", 1),
     ("POID", 2),
@@ -33,6 +33,7 @@ pub(super) fn encode(xml: &str, source: &str, path: &Path) -> io::Result<Compile
     let mut checksums = Vec::with_capacity(TABLES.len() * 20);
     let mut entries = Vec::with_capacity(TABLES.len());
     let names = TABLES.map(|(kind, _)| format!("StringHashTable:StringHashBin_{kind}"));
+    let source = windows_1252(source).ok_or_else(|| invalid(path, "Illegal characters in path"))?;
 
     for ((kind, bin_id), name) in TABLES.into_iter().zip(&names) {
         let (type_name, instance_name) = name.split_once(':').expect("qualified table name");
@@ -46,7 +47,9 @@ pub(super) fn encode(xml: &str, source: &str, path: &Path) -> io::Result<Compile
             .ok_or_else(|| invalid(path, format!("missing {name}")))?;
         let instance_id = fast_hash(instance_name.to_ascii_lowercase().as_bytes());
         let instance_hash = hash_xml(node, TYPE_HASH ^ 4, path)?;
-        let (payload, relocations) = encode_table(node, bin_id, path)?;
+        let (payload, words) = encode_table(node, bin_id, path)?;
+        let mut relocations = Vec::with_capacity(words.len() * 4);
+        push_words(&mut relocations, words);
         let chunk_sizes = ChunkSizes {
             instance: stream_size(payload.len(), path)?,
             relocations: stream_size(relocations.len(), path)?,
@@ -69,7 +72,7 @@ pub(super) fn encode(xml: &str, source: &str, path: &Path) -> io::Result<Compile
             instance_hash,
             chunk_sizes,
             name: name.as_bytes(),
-            source_file_name: source.as_bytes(),
+            source_file_name: &source,
             references: AssetReferences::from_ids(&[]),
             tokenized: Some(0),
         });
@@ -99,7 +102,20 @@ pub(super) fn encode(xml: &str, source: &str, path: &Path) -> io::Result<Compile
     })
 }
 
-fn encode_table(node: Node<'_, '_>, bin_id: u32, path: &Path) -> io::Result<(Vec<u8>, Vec<u8>)> {
+/// Encodes a StringHashTable asset declared in mod XML (TYPE_HASH and its sort position).
+pub(super) fn encode_declared_table(
+    node: Node<'_, '_>,
+    path: &Path,
+) -> io::Result<(Vec<u8>, Vec<u32>)> {
+    let bin = node.attribute("StringHashBin").unwrap_or_default();
+    let (_, bin_id) = TABLES
+        .into_iter()
+        .find(|(kind, _)| *kind == bin)
+        .ok_or_else(|| invalid(path, format!("invalid StringHashBin {bin:?}")))?;
+    encode_table(node, bin_id, path)
+}
+
+fn encode_table(node: Node<'_, '_>, bin_id: u32, path: &Path) -> io::Result<(Vec<u8>, Vec<u32>)> {
     const HEADER_SIZE: usize = 16;
     const RECORD_SIZE: usize = 12;
     let records = node.children().filter(Node::is_element);
@@ -120,17 +136,19 @@ fn encode_table(node: Node<'_, '_>, bin_id: u32, path: &Path) -> io::Result<(Vec
     }
 
     payload.resize(HEADER_SIZE + RECORD_SIZE * count, 0);
-    push_words(&mut relocations, [12]);
+    relocations.push(12);
     for (index, record) in records.enumerate() {
-        let hash = record
-            .attribute("Hash")
-            .and_then(|value| value.parse::<u32>().ok())
-            .ok_or_else(|| invalid(path, "StringAndHash requires a numeric Hash"))?;
-        let text = record
-            .attribute("Text")
-            .and_then(windows_1252)
-            .ok_or_else(|| invalid(path, "StringAndHash requires Windows-1252 Text"))?;
+        let hash = record.attribute("Hash").map_or(Ok(0), |value| {
+            super::static_assets::sage_uint(value, "StringAndHash Hash", path)
+        })?;
         let offset = HEADER_SIZE + index * RECORD_SIZE;
+        // EA writes a missing Text as a null string: zero length, no pointer.
+        let Some(text) = record.attribute("Text") else {
+            payload[offset..offset + 4].copy_from_slice(&hash.to_le_bytes());
+            continue;
+        };
+        let text = windows_1252(text)
+            .ok_or_else(|| invalid(path, "StringAndHash requires Windows-1252 Text"))?;
         let words = [
             hash,
             stream_size(text.len(), path)?,
@@ -147,9 +165,9 @@ fn encode_table(node: Node<'_, '_>, bin_id: u32, path: &Path) -> io::Result<(Vec
         payload.extend_from_slice(&text);
         payload.push(0);
         payload.resize(payload.len().next_multiple_of(4), 0);
-        push_words(&mut relocations, [stream_size(offset + 8, path)?]);
+        relocations.push(stream_size(offset + 8, path)?);
     }
-    push_words(&mut relocations, [u32::MAX]);
+    relocations.push(u32::MAX);
     Ok((payload, relocations))
 }
 
@@ -157,7 +175,7 @@ fn stream_size(size: usize, path: &Path) -> io::Result<u32> {
     u32::try_from(size).map_err(|_| invalid(path, "StringHashTable stream is too large"))
 }
 
-fn push_words<const N: usize>(bytes: &mut Vec<u8>, words: [u32; N]) {
+fn push_words(bytes: &mut Vec<u8>, words: impl IntoIterator<Item = u32>) {
     for word in words {
         bytes.extend_from_slice(&word.to_le_bytes());
     }

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+  <W3DAnimation id="AnimB" Hierarchy="Skel" NumFrames="2" FrameRate="30"><Channels><ChannelScalar Pivot="1" Type="XTranslation"><Frame>1</Frame><Frame>2</Frame></ChannelScalar></Channels></W3DAnimation>
+</AssetDeclaration>

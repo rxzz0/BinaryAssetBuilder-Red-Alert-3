@@ -259,10 +259,10 @@ impl Compiler<'_> {
         requested_at: Option<usize>,
     ) -> io::Result<Element> {
         let read_overlay = || {
-            let mut overlay = Element::read(node, path)?;
+            let overlay = Element::read(node, path)?;
             if self.reference_mode.validates_schema() && overlay.name == "GameObject" {
                 let asset = format!("GameObject:{}", node.attribute("id").unwrap_or_default());
-                overlay.remove_unknown_optional_modules(schema, "GameObject", &asset, path)?;
+                overlay.reject_unknown_optional_modules(schema, "GameObject", &asset, path)?;
             }
             Ok(overlay)
         };
@@ -314,37 +314,57 @@ impl Compiler<'_> {
         state.chain.push((path.to_path_buf(), id));
         let kind = node.tag_name().name();
         let mut result = Element::new(kind);
-        self.with_xml_base(node, path, inherit_from, |parent, parent_path, included| {
-            // EA's SDK compiler requires an inheritable type for external
-            // parents. Standalone and map builds also use partial schemas.
-            let requires_inheritable_type = matches!(
-                self.reference_mode,
-                crate::compile::ReferenceMode::SdkStatic | crate::compile::ReferenceMode::Implicit
-            ) || kind == "DamageFX";
-            if included
-                && requires_inheritable_type
-                && !schema.derives_from(parent.tag_name().name(), "BaseInheritableAsset")
-            {
-                return Err(invalid(
-                    path,
-                    format!("{kind} base {inherit_from} is not a BaseInheritableAsset"),
-                ));
-            }
-            if overlay.action != Some(Join::Replace) {
-                let mut base = self.schema_inherited_xml(
-                    parent,
-                    parent_path,
-                    schema,
-                    state,
-                    (!included).then_some(event),
-                )?;
-                if included {
-                    base.materialize(schema, kind, &mut 0, parent_path)?;
+        // A base from another document resolves the same way for every asset of this
+        // file, except that a same-ID override never finds itself as the base.
+        let overrides_parent = asset_reference(inherit_from, kind, path)?.id() == id;
+        let base_key = (
+            path.to_path_buf(),
+            kind.to_owned(),
+            inherit_from.to_owned(),
+            overrides_parent,
+        );
+        let cached = (overlay.action != Some(Join::Replace))
+            .then(|| self.inherited_bases.borrow().get(&base_key).cloned())
+            .flatten();
+        if let Some(base) = cached {
+            result.merge(base, schema, kind, Join::Append, path)?;
+        } else {
+            self.with_xml_base(node, path, inherit_from, |parent, parent_path, included| {
+                // EA's SDK compiler requires an inheritable type for external
+                // parents. Standalone and map builds also use partial schemas.
+                let requires_inheritable_type = matches!(
+                    self.reference_mode,
+                    crate::compile::ReferenceMode::SdkStatic
+                        | crate::compile::ReferenceMode::Implicit
+                ) || kind == "DamageFX";
+                if included
+                    && requires_inheritable_type
+                    && !schema.derives_from(parent.tag_name().name(), "BaseInheritableAsset")
+                {
+                    return Err(invalid(
+                        path,
+                        format!("{kind} base {inherit_from} is not a BaseInheritableAsset"),
+                    ));
                 }
-                result.merge(base, schema, kind, Join::Append, path)?;
-            }
-            Ok(())
-        })?;
+                if overlay.action != Some(Join::Replace) {
+                    let mut base = self.schema_inherited_xml(
+                        parent,
+                        parent_path,
+                        schema,
+                        state,
+                        (!included).then_some(event),
+                    )?;
+                    if included {
+                        base.materialize(schema, kind, &mut 0, parent_path)?;
+                        self.inherited_bases
+                            .borrow_mut()
+                            .insert(base_key.clone(), base.clone());
+                    }
+                    result.merge(base, schema, kind, Join::Append, path)?;
+                }
+                Ok(())
+            })?;
+        }
         state.chain.pop();
         let action = overlay.action.unwrap_or(Join::Append);
         result.merge(overlay, schema, kind, action, path)?;
@@ -418,21 +438,54 @@ impl Compiler<'_> {
                 }
                 reachable
             };
-            let all = include_group(self.map_all_includes.get(path).cloned().unwrap_or_default());
-            parents().find_map(|parent_id| {
+            let direct_all = self.map_all_includes.get(path).cloned().unwrap_or_default();
+            let all = include_group(direct_all.clone());
+            let found = parents().find_map(|parent_id| {
                 let candidates = || self.tentative.get(&parent_id).into_iter().flatten();
-                Self::map_candidate(candidates().filter(|candidate| all.contains(&candidate.path)))
-                    .or_else(|| {
-                        // EA checks all-includes first, then instance includes in
-                        // declaration order. A later instance may also override the ID.
-                        instance_paths.iter().find_map(|include| {
-                            let group = include_group(vec![include.clone()]);
-                            Self::map_candidate(
-                                candidates().filter(|candidate| group.contains(&candidate.path)),
-                            )
-                        })
+                // EA finds a parent exported by an all-include before instance
+                // includes, then refuses it: only instance includes can be inherited.
+                if let Some(candidate) = Self::map_candidate(
+                    candidates().filter(|candidate| all.contains(&candidate.path)),
+                ) {
+                    return Some(Err(candidate));
+                }
+                // Instance includes are searched in declaration order, and a later
+                // instance may override the ID. EA only has the source XML of a
+                // parent declared in a document this file includes directly.
+                instance_paths
+                    .iter()
+                    .find_map(|include| {
+                        let group = include_group(vec![include.clone()]);
+                        Self::map_candidate(
+                            candidates().filter(|candidate| group.contains(&candidate.path)),
+                        )
                     })
-            })
+                    .map(Ok)
+            });
+            match found {
+                Some(Err(candidate)) => {
+                    return Err(invalid(
+                        path,
+                        format!(
+                            "{kind} parent {inherit_from} is declared in {}, which is not included by 'instance'",
+                            candidate.path.display()
+                        ),
+                    ));
+                }
+                Some(Ok(candidate))
+                    if !instance_paths.contains(&candidate.path)
+                        && !direct_all.contains(&candidate.path) =>
+                {
+                    return Err(invalid(
+                        path,
+                        format!(
+                            "{kind} parent {inherit_from} is declared in {}, which is not included directly, so its source XML is missing",
+                            candidate.path.display()
+                        ),
+                    ));
+                }
+                found => found.and_then(Result::ok),
+            }
         } else {
             parents()
                 .find_map(|parent_id| {
@@ -488,7 +541,7 @@ impl Join {
 }
 
 #[derive(Clone)]
-struct Element {
+pub(in crate::compile) struct Element {
     name: String,
     attributes: Vec<(String, String)>,
     children: Vec<Element>,
@@ -516,8 +569,8 @@ impl Element {
     fn read(node: Node<'_, '_>, path: &Path) -> io::Result<Self> {
         let name = node.tag_name().name();
         let mut element = Self::new(name);
-        let removal = node.attribute((XAI_NS, "joinAction")).and_then(Join::parse)
-            == Some(Join::Remove);
+        let removal =
+            node.attribute((XAI_NS, "joinAction")).and_then(Join::parse) == Some(Join::Remove);
         if node.tag_name().namespace() != Some(SAGE_NS) {
             // EA NodeJoiner selects a choice removal by ID before resolving
             // the module type. An ordinary element still needs the SDK namespace.
@@ -569,9 +622,11 @@ impl Element {
                     element.top = match value.trim().to_ascii_lowercase().as_str() {
                         "top" => true,
                         "bottom" => false,
-                        number => number.parse::<i32>().map_err(|_| {
-                            invalid(path, format!("invalid {name} insertPosition {value:?}"))
-                        })? != 1,
+                        number => {
+                            number.parse::<i32>().map_err(|_| {
+                                invalid(path, format!("invalid {name} insertPosition {value:?}"))
+                            })? != 1
+                        }
                     };
                 }
                 _ => {
@@ -616,8 +671,8 @@ impl Element {
             .map(|(_, value)| value.as_str())
     }
 
-    fn remove_unknown_optional_modules(
-        &mut self,
+    fn reject_unknown_optional_modules(
+        &self,
         schema: &Schema,
         kind: &str,
         asset: &str,
@@ -625,24 +680,23 @@ impl Element {
     ) -> io::Result<()> {
         let shape = schema.shape(kind, path)?;
         if shape.is_module_choice() && shape.optional_choice() {
-            self.children.retain(|child| {
-                if child.action == Some(Join::Remove)
-                    || shape.children.iter().any(|field| field.name == child.name)
-                {
-                    return true;
-                }
-                crate::compile::warning(format_args!(
-                    "Unexpected module '{}' in '{}' for '{asset}' in '{}'",
-                    child.name,
-                    self.name,
-                    path.display()
+            // Like EA's XSD validation, an unknown module stops the build.
+            if let Some(child) = self.children.iter().find(|child| {
+                child.action != Some(Join::Remove)
+                    && !shape.children.iter().any(|field| field.name == child.name)
+            }) {
+                return Err(crate::compile::invalid(
+                    path,
+                    format!(
+                        "Unexpected module '{}' in '{}' for '{asset}'",
+                        child.name, self.name
+                    ),
                 ));
-                false
-            });
+            }
         }
-        for child in &mut self.children {
+        for child in &self.children {
             if let Some(field) = shape.children.iter().find(|field| field.name == child.name) {
-                child.remove_unknown_optional_modules(schema, &field.kind, asset, path)?;
+                child.reject_unknown_optional_modules(schema, &field.kind, asset, path)?;
             }
         }
         Ok(())

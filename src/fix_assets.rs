@@ -266,9 +266,8 @@ pub(crate) fn external_ids(
         .map(|entry| (directory.to_path_buf(), entry.path.to_vec()))
         .collect();
     while let Some((directory, name)) = pending.pop() {
-        let name = std::str::from_utf8(&name)
-            .map_err(invalid)?
-            .replace('\\', "/");
+        // EA stores referenced manifest paths in Windows-1252.
+        let name = crate::compile::decode_windows_1252(&name).replace('\\', "/");
         let relative = Path::new(&name);
         if relative.as_os_str().is_empty()
             || relative

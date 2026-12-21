@@ -28,7 +28,9 @@ pub(super) fn module_base(
     // EA permits anonymous client updates and writes a zero Poid. The GameObject
     // verifier still requires IDs for behaviors, bodies, AI and draws.
     if node.attribute("id").is_some()
-        || !node.parent_element().is_some_and(|p| p.has_tag_name((SAGE_NS, "ClientUpdates")))
+        || !node
+            .parent_element()
+            .is_some_and(|p| p.has_tag_name((SAGE_NS, "ClientUpdates")))
     {
         data.word(start + 4, hash_name(required(node, "id", data.path)?));
     }

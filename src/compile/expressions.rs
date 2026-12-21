@@ -163,6 +163,64 @@ fn evaluate(expression: &str, definitions: &Definitions) -> Result<String, Strin
     value.render()
 }
 
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn define_separators() -> (&'static str, &'static str) {
+    use std::sync::LazyLock;
+
+    fn separator(kind: u32, fallback: &str) -> String {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetLocaleInfoEx(locale: *const u16, kind: u32, buf: *mut u16, size: i32) -> i32;
+        }
+        let mut buf = [0u16; 16];
+        // SAFETY: null selects the user locale and the size is in UTF-16 units.
+        let len =
+            unsafe { GetLocaleInfoEx(std::ptr::null(), kind, buf.as_mut_ptr(), buf.len() as i32) };
+        if len <= 0 {
+            return fallback.to_owned();
+        }
+        String::from_utf16_lossy(&buf[..len as usize - 1])
+    }
+
+    static SEPARATORS: LazyLock<(String, String)> =
+        LazyLock::new(|| (separator(0x0e, "."), separator(0x0f, ",")));
+    (&SEPARATORS.0, &SEPARATORS.1)
+}
+
+#[cfg(not(windows))]
+fn define_separators() -> (&'static str, &'static str) {
+    (".", ",")
+}
+
+// ExpressionValue.NewFromLookup uses Single.TryParse with the user's number format.
+fn define_float(number: &str, (decimal, group): (&str, &str)) -> Option<f32> {
+    let mut normalized = String::with_capacity(number.len());
+    let mut rest = number;
+    let mut integer = true;
+    let mut digits = false;
+    while !rest.is_empty() {
+        if integer && !decimal.is_empty() && rest.starts_with(decimal) {
+            normalized.push('.');
+            integer = false;
+            rest = &rest[decimal.len()..];
+        } else if integer && digits && !group.is_empty() && rest.starts_with(group) {
+            rest = &rest[group.len()..];
+        } else {
+            let byte = rest.as_bytes()[0];
+            match byte {
+                b'0'..=b'9' => digits = true,
+                b'e' | b'E' => integer = false,
+                b'+' | b'-' => {}
+                _ => return None,
+            }
+            normalized.push(byte as char);
+            rest = &rest[1..];
+        }
+    }
+    normalized.parse::<f32>().ok().filter(|n| n.is_finite())
+}
+
 enum Value {
     Integer(i32),
     Float(f64),
@@ -363,9 +421,7 @@ impl Parser<'_> {
                 return Ok(Value::Integer(value));
             }
             // EA reads a decimal define as a Single before evaluating it as a Double.
-            if let Ok(value) = number.parse::<f32>()
-                && value.is_finite()
-            {
+            if let Some(value) = define_float(number, define_separators()) {
                 return Ok(Value::Float(f64::from(value)));
             }
             return Ok(Value::Text(value.to_string()));
@@ -431,13 +487,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn define_grouping_depends_on_user_locale() {
+        assert_eq!(define_float("100.0", (",", ".")), Some(1000.0));
+        assert_eq!(define_float("100.0", (".", ",")), Some(100.0));
+        assert_eq!(define_float("-1.234,5e1", (",", ".")), Some(-12345.0));
+        assert_eq!(define_float("1,2.3", (",", ".")), None);
+        assert_eq!(define_float("1.2", (",", " ")), None);
+    }
+
+    #[test]
     fn decimal_defines_round_at_single_precision_before_evaluation() {
         let mut definitions = Definitions::new();
         definitions.insert(
             Rc::from("Probe"),
             Definition {
                 source: Rc::from(Path::new("Probe.xml")),
-                value: Rc::from("0.1"),
+                value: Rc::from(format!("0{}1", define_separators().0)),
             },
         );
 

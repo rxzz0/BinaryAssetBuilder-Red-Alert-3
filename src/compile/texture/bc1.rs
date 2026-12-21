@@ -11,6 +11,7 @@ const MAX_CODE: Endpoint = [31, 63, 31];
 pub(super) enum Mode {
     Dxt1,
     Dxt1ThreeColor,
+    Dxt1FourColor,
     Dxt1Alpha,
     Dxt3,
     Dxt5,
@@ -217,6 +218,12 @@ fn append_image(
                 dds.extend_from_slice(&block[..8]);
             }
             let count = block_width * block_height;
+            // EA's four-color DXT1 encodes each color block exactly like DXT5's.
+            let mode = if mode == Mode::Dxt1FourColor {
+                Mode::Dxt5
+            } else {
+                mode
+            };
             let color = if mode == Mode::Dxt1Alpha {
                 encode_punch_through(
                     &rgb[..count],

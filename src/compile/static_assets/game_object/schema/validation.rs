@@ -2,9 +2,9 @@ use super::super::super::{
     finite_number, percentage, sage_angle, sage_bool, sage_int, sage_time, sage_uint,
 };
 use super::{Schema, Shape, ShapeCache};
-use crate::compile::{SAGE_NS, invalid, warning};
+use crate::compile::{SAGE_NS, invalid};
 use roxmltree::Node;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io;
 use std::ops::Range;
 use std::path::Path;
@@ -123,45 +123,45 @@ impl Schema {
         Ok(())
     }
 
-    pub(in crate::compile) fn validate(
-        &self,
-        node: Node<'_, '_>,
-        path: &Path,
-    ) -> io::Result<Option<String>> {
+    // Like EA's XSD validation, any schema violation stops the build.
+    pub(in crate::compile) fn validate(&self, node: Node<'_, '_>, path: &Path) -> io::Result<()> {
         let Some((_, kind)) = self
             .assets
             .iter()
             .find(|(name, _)| *name == node.tag_name().name())
         else {
-            return Ok(None);
+            return Ok(());
         };
         let name = node.tag_name().name();
         let id = node.attribute("id").unwrap_or_default();
         let asset = format!("{name}:{id}");
-        let mut validation = Validation {
+        Validation {
             schema: self,
             path,
             asset: &asset,
-            removals: Vec::new(),
-            reported: HashSet::new(),
             shapes: ShapeCache::new(),
-        };
-        validation.check(node, kind, true)?;
-        if validation.removals.is_empty() {
-            return Ok(None);
         }
-        let mut xml = node.document().input_text().to_owned();
-        validation
-            .removals
-            .sort_unstable_by_key(|range| range.start);
-        for range in validation.removals.into_iter().rev() {
-            xml.replace_range(range, "");
-        }
-        Ok(Some(xml))
+        .check(node, kind)
     }
 
     fn valid_value(&self, kind: &str, value: &str, depth: u8) -> bool {
         if depth == 64 {
+            return false;
+        }
+        // The Sage scalar types are xs:string patterns, so XSD keeps their
+        // surrounding whitespace and EA rejects it; xs: types collapse it.
+        if matches!(
+            kind,
+            "SageBool"
+                | "SageReal"
+                | "SageInt"
+                | "SageUnsignedInt"
+                | "SageUnsignedShort"
+                | "Percentage"
+                | "Angle"
+                | "Time"
+        ) && value.trim() != value
+        {
             return false;
         }
         let value = value.trim();
@@ -262,20 +262,17 @@ struct Validation<'a> {
     schema: &'a Schema,
     path: &'a Path,
     asset: &'a str,
-    removals: Vec<Range<usize>>,
-    reported: HashSet<String>,
     shapes: ShapeCache<'a>,
 }
 
 impl<'a> Validation<'a> {
-    fn check(&mut self, node: Node<'_, '_>, kind: &'a str, required: bool) -> io::Result<()> {
+    fn check(&mut self, node: Node<'_, '_>, kind: &'a str) -> io::Result<()> {
         let element = node.tag_name().name();
         if !self
             .schema
             .valid_value(kind, &super::super::super::scalar_text(node), 0)
         {
-            let issue = format!("Invalid value for element '{element}'");
-            return self.reject(required, &issue, node.range());
+            return Err(self.error(&format!("Invalid value for element '{element}'")));
         }
         if !self.schema.types.contains_key(kind) {
             return Ok(());
@@ -289,25 +286,12 @@ impl<'a> Validation<'a> {
                 .find(|attr| attr.namespace().is_none() && attr.name() == field.name)
             {
                 if !self.schema.valid_value(&field.kind, attribute.value(), 0) {
-                    let issue = format!(
+                    return Err(self.error(&format!(
                         "Invalid value '{}' for attribute '{}' on '{}'",
                         attribute.value(),
                         field.name,
                         element
-                    );
-                    // An optional resource list can be absent, but EA rejects a
-                    // malformed member instead of dropping the whole list.
-                    let unsigned_list = self
-                        .schema
-                        .types
-                        .get(&field.kind)
-                        .and_then(|kind| kind.list_item.as_deref())
-                        == Some("SageUnsignedInt");
-                    self.reject(
-                        field.minimum > 0 || unsigned_list,
-                        &issue,
-                        attribute.range(),
-                    )?;
+                    )));
                 }
             } else if field.minimum > 0 {
                 return Err(self.error(&format!(
@@ -337,11 +321,7 @@ impl<'a> Validation<'a> {
                     );
                 }
                 if module_choice {
-                    self.reject(
-                        shape.choice_min > 0,
-                        &format!("Unexpected module '{name}' in '{element}'"),
-                        child.range(),
-                    )?;
+                    return Err(self.error(&format!("Unexpected module '{name}' in '{element}'")));
                 }
                 continue;
             };
@@ -349,27 +329,15 @@ impl<'a> Validation<'a> {
             *count += 1;
             choices += 1;
             if !shape.choice && *count > field.maximum {
-                self.reject(
-                    field.minimum > 0,
-                    &format!("Too many '{}' elements in '{element}'", field.name),
-                    child.range(),
-                )?;
-                continue;
+                return Err(self.error(&format!(
+                    "Too many '{}' elements in '{element}'",
+                    field.name
+                )));
             }
             if shape.choice && choices > shape.choice_max {
-                self.reject(
-                    shape.choice_min > 0,
-                    &format!("Too many entries in '{element}'"),
-                    child.range(),
-                )?;
-                continue;
+                return Err(self.error(&format!("Too many entries in '{element}'")));
             }
-            let required = if shape.choice {
-                shape.choice_min > 0
-            } else {
-                field.minimum > 0
-            };
-            self.check(child, &field.kind, required)?;
+            self.check(child, &field.kind)?;
         }
         if shape.choice {
             if choices < shape.choice_min {
@@ -389,25 +357,6 @@ impl<'a> Validation<'a> {
         Ok(())
     }
 
-    fn reject(&mut self, required: bool, issue: &str, range: Range<usize>) -> io::Result<()> {
-        if required {
-            return Err(self.error(issue));
-        }
-        self.warn(issue);
-        self.removals.push(range);
-        Ok(())
-    }
-
-    fn warn(&mut self, issue: &str) {
-        if self.reported.insert(issue.to_owned()) {
-            warning(format_args!(
-                "{issue} for '{}' in '{}'",
-                self.asset,
-                display_path(self.path)
-            ));
-        }
-    }
-
     fn error(&self, issue: &str) -> io::Error {
         invalid(self.path, format!("{issue} for '{}'", self.asset))
     }
@@ -418,13 +367,6 @@ fn valid_instance_id(value: &str) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-'))
-}
-
-fn display_path(path: &Path) -> std::borrow::Cow<'_, str> {
-    if let Some(path) = path.to_str().and_then(|path| path.strip_prefix(r"\\?\")) {
-        return path.into();
-    }
-    path.to_string_lossy()
 }
 
 impl Shape<'_> {

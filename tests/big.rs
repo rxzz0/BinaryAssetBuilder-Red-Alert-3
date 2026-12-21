@@ -62,6 +62,57 @@ fn matches_makebig_and_reuses_only_identical_contents() {
 }
 
 #[test]
+fn packs_files_across_write_buffer_boundaries() {
+    let nonce = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("bab-big-chunks-{}-{nonce}", std::process::id()));
+    let input = root.join("input");
+    let output = root.join("out.big");
+    fs::create_dir_all(&input).unwrap();
+    // Files larger than the copy buffer, with an odd total size.
+    let a: Vec<u8> = (0..9_000_001u32).map(|i| (i % 251) as u8).collect();
+    let b: Vec<u8> = (0..8_000_003u32).map(|i| (i % 241) as u8).collect();
+    fs::write(input.join("a.bin"), &a).unwrap();
+    fs::write(input.join("b.bin"), &b).unwrap();
+
+    assert!(!pack_big(&input, &output).unwrap().reused);
+    let index_end = 16 + 2 * (8 + 6) + 8;
+    let size = index_end + a.len() + b.len();
+    let mut expected = b"BIG4".to_vec();
+    expected.extend((size as u32).to_le_bytes());
+    expected.extend(2u32.to_be_bytes());
+    expected.extend((index_end as u32).to_be_bytes());
+    for (offset, length, name) in [
+        (index_end, a.len(), "a.bin"),
+        (index_end + a.len(), b.len(), "b.bin"),
+    ] {
+        expected.extend((offset as u32).to_be_bytes());
+        expected.extend((length as u32).to_be_bytes());
+        expected.extend(name.as_bytes());
+        expected.push(0);
+    }
+    expected.extend(b"L219\0\0\0\0");
+    expected.extend(&a);
+    expected.extend(&b);
+    assert!(fs::read(&output).unwrap() == expected);
+    assert!(pack_big(&input, &output).unwrap().reused);
+
+    // A change deep inside a large file must still be noticed.
+    let mut changed = b.clone();
+    changed[7_000_000] ^= 1;
+    fs::write(input.join("b.bin"), &changed).unwrap();
+    assert!(!pack_big(&input, &output).unwrap().reused);
+    expected.truncate(size - b.len());
+    expected.extend(&changed);
+    assert!(fs::read(&output).unwrap() == expected);
+
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn packs_configured_map_folders_at_official_paths() {
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -197,6 +248,39 @@ fn packs_configured_map_folders_at_official_paths() {
         2
     );
     assert_eq!(fs::read(&output).unwrap(), expected);
+
+    // make-big packs this list; its names and file contents must match the archive above.
+    let list = root.join("misc.txt");
+    let result = std::process::Command::new(env!("CARGO_BIN_EXE_BinaryAssetBuilderRA3"))
+        .arg("list-misc-big")
+        .arg(&mod_directory)
+        .arg("--output")
+        .arg(&list)
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let (mut names, mut data) = (Vec::new(), Vec::new());
+    for line in fs::read_to_string(&list).unwrap().lines() {
+        let (name, path) = line.split_once('\t').unwrap();
+        names.push(name.to_owned());
+        data.extend(fs::read(path).unwrap());
+    }
+    let count = u32::from_be_bytes(expected[8..12].try_into().unwrap()) as usize;
+    let index_end = u32::from_be_bytes(expected[12..16].try_into().unwrap()) as usize;
+    let mut archived = Vec::new();
+    let mut position = 16;
+    for _ in 0..count {
+        let end = position
+            + 8
+            + expected[position + 8..]
+                .iter()
+                .position(|&b| b == 0)
+                .unwrap();
+        archived.push(String::from_utf8(expected[position + 8..end].to_vec()).unwrap());
+        position = end + 1;
+    }
+    assert_eq!(names, archived);
+    assert!(data == expected[index_end..]);
 
     fs::write(
         &config,

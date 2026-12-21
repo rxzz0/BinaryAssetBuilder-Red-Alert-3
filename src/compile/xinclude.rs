@@ -1,6 +1,6 @@
 use super::{
-    Compiler, SAGE_NS, WINDOWS_1252_EXTENDED, XML_NS, escape_xml, invalid, opening_tag_end,
-    read_with_context, required, write_namespace_attributes,
+    Compiler, SAGE_NS, XML_NS, escape_xml, invalid, opening_tag_end, read_with_context, required,
+    write_namespace_attributes,
 };
 use roxmltree::{Document, Node};
 use std::borrow::Cow;
@@ -94,16 +94,7 @@ impl TextEncoding {
                 .map(|&byte| char::from(if byte.is_ascii() { byte } else { b'?' }))
                 .collect(),
             Self::Latin1 => bytes.iter().copied().map(char::from).collect(),
-            Self::Windows1252 => {
-                let extended: Vec<_> = WINDOWS_1252_EXTENDED.chars().collect();
-                bytes
-                    .iter()
-                    .map(|&byte| match byte {
-                        0x80..=0x9f => extended[usize::from(byte - 0x80)],
-                        _ => char::from(byte),
-                    })
-                    .collect()
-            }
+            Self::Windows1252 => super::decode_windows_1252(bytes),
             #[cfg(windows)]
             Self::CodePage(number) => return code_page::decode(number, bytes),
         })
@@ -116,7 +107,7 @@ fn replacement_for_remainder(remainder: &[u8]) -> Option<char> {
 
 impl Compiler<'_> {
     pub(super) fn read_static_xml(&mut self, path: &Path) -> io::Result<Rc<str>> {
-        let xml = read_with_context(path, fs::read_to_string)?.into();
+        let xml = self.read_source_text(path)?;
         self.expand_xml_includes(path, xml, &mut vec![path.to_path_buf()])
     }
 
@@ -243,7 +234,7 @@ impl Compiler<'_> {
         let xml = if let Some(xml) = self.xml_fragments.get(path) {
             xml.clone()
         } else {
-            let xml: Rc<str> = read_with_context(path, fs::read_to_string)?.into();
+            let xml = self.read_source_text(path)?;
             self.xml_fragments.insert(path.to_path_buf(), xml.clone());
             xml
         };

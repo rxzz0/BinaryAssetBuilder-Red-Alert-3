@@ -1,6 +1,6 @@
 //! Merges SDK precompiled assets into a native linked stream.
 
-use super::{RA3_ALL_TYPES_HASH, invalid, precompiled, read_with_context};
+use super::{RA3_ALL_TYPES_HASH, invalid, precompiled, read_with_context, windows_1252};
 use crate::compile_batch::{Contents, Output, publish_prepared};
 use crate::linked_stream::check_linked_files;
 use crate::manifest::{AssetEntry, AssetReferences, ByteOrder, ChunkSizes, Manifest};
@@ -73,9 +73,19 @@ pub fn merge_assets(input: &Path, assets_directory: &Path) -> io::Result<usize> 
                         .collect()
                 })
                 .collect();
+            // Source paths go back into the manifest in Windows-1252, as EA copies them.
+            let source_names = incoming
+                .iter()
+                .map(|archive| {
+                    windows_1252(&archive.asset.source)
+                        .ok_or_else(|| invalid(input, "Illegal characters in path"))
+                })
+                .collect::<io::Result<Vec<_>>>()?;
             let mut entries = Vec::with_capacity(manifest.assets.len() + incoming.len());
             let mut incoming_ids = HashMap::with_capacity(incoming.len());
-            for (archive, references) in incoming.iter().zip(&references) {
+            for ((archive, references), source) in
+                incoming.iter().zip(&references).zip(&source_names)
+            {
                 let asset = &archive.asset;
                 incoming_ids.insert(asset.id, asset);
                 let mut sizes = [0; 3];
@@ -99,7 +109,7 @@ pub fn merge_assets(input: &Path, assets_directory: &Path) -> io::Result<usize> 
                         imports,
                     },
                     name: asset.name.as_bytes(),
-                    source_file_name: asset.source.as_bytes(),
+                    source_file_name: source,
                     references: AssetReferences::from_ids(references),
                     tokenized: Some(u32::from(asset.tokenized)),
                 });
@@ -368,6 +378,23 @@ mod tests {
             assert_eq!(entry.type_hash, 12345);
             assert_eq!(entry.tokenized, Some(0));
         }
+        check_linked_files(&input, &merged).unwrap();
+    }
+
+    #[test]
+    fn merged_sources_keep_windows_1252_bytes_like_ea() {
+        let stream = TestStream::new();
+        stream.archive("Add", b"new!");
+        let archive = stream.0.join("archives/folder/W3DAnimation.Add.asset");
+        let mut data = fs::read(&archive).unwrap();
+        let at = data.windows(5).position(|w| w == b"art:i").unwrap();
+        data[at + 4] = 0xe4; // EA AssetMerger copies this byte (ä) verbatim.
+        fs::write(&archive, data).unwrap();
+        let input = stream.0.join("mod.manifest");
+        assert_eq!(merge_assets(&input, &stream.0.join("archives")).unwrap(), 1);
+        let raw = fs::read(&input).unwrap();
+        let merged = Manifest::parse(&raw).unwrap();
+        assert_eq!(merged.assets[0].source_file_name, b"art:\xe4ncoming.w3x");
         check_linked_files(&input, &merged).unwrap();
     }
 

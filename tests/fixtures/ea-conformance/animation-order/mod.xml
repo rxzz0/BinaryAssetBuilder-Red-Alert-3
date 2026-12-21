@@ -1,0 +1,8 @@
+<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+  <Includes>
+    <Include type="all" source="AnimA.w3x"/>
+    <Include type="all" source="UnitA.xml"/>
+    <Include type="all" source="AnimB.w3x"/>
+    <Include type="all" source="UnitB.xml"/>
+  </Includes>
+</AssetDeclaration>

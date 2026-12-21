@@ -1,0 +1,3 @@
+<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+  <WeaponTemplate id="W" AttackRange="500.0"/>
+</AssetDeclaration>

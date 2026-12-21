@@ -1,0 +1,6 @@
+<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+  <!-- Pathfinder tracks store absolute lowercased file paths; EA accepts Windows-1252 names. -->
+  <PathMusicEvent id="Intro" PathfinderEventHeader="Müsik/Evënts.h"/>
+  <PathMusicTrack id="Song" File="Müsik/SÖNG Œ.mus" Type="MAIN" PathfinderTrackHeader="Müsik/Evënts.h"/>
+  <PathMusicTrack id="Gone" File="Müsik/Fëhlt.mus" Type="OVERLAY_0" PathfinderTrackHeader="Müsik/Evënts.h"/>
+</AssetDeclaration>

@@ -16,7 +16,7 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::{Arc, OnceLock, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
 
 use std::time::{Duration, Instant};
 
@@ -85,6 +85,7 @@ pub use sdk_static::{
     SdkStaticOptions, compile_sdk_global, compile_sdk_static, compile_sdk_static_with_options,
     compile_sdk_static_with_string_hashes,
 };
+pub use texture::Dxt1Mode;
 
 const SAGE_NS: &str = "uri:ea.com:eala:asset";
 const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
@@ -313,7 +314,14 @@ fn compile_with_source_references(
     let asset_cache = source_references
         .as_ref()
         .and_then(|references| references.cache.clone());
+    // Stock EA encodes most map textures (16 of 25 official maps) in four-color mode.
+    let dxt1_mode = match &source_references {
+        Some(references) => references.dxt1_mode,
+        None if is_map => Dxt1Mode::FourColor,
+        None => Dxt1Mode::Mixed,
+    };
     let mut compiler = Compiler {
+        dxt1_mode,
         asset_cache,
         batch_cache,
         log: BuildLog::start(&resolved_input, &root),
@@ -349,6 +357,7 @@ fn compile_with_source_references(
         terrain_tiles: map_inputs.map(|shared| &shared.terrain_tiles),
         definitions: HashMap::new(),
         forward_inheritance: HashMap::new(),
+        inherited_bases: RefCell::default(),
         xml_fragments: HashMap::new(),
         game_object_schema,
         music_headers: HashMap::new(),
@@ -358,6 +367,7 @@ fn compile_with_source_references(
         referenced_manifests: Vec::new(),
         reference_sources: HashSet::new(),
         external_ids: HashSet::new(),
+        source_files: map_inputs.map(|shared| &shared.source_files),
         map_mod_ids: HashSet::new(),
     };
     if let (true, Some(mod_root), Some(references)) = (is_map, mod_root, reference_directory) {
@@ -371,7 +381,7 @@ fn compile_with_source_references(
             compiler.map_mod_ids = std::mem::take(&mut compiler.external_ids);
         }
     }
-    let traversal = compiler.read_document(&resolved_input, false, false, false);
+    let traversal = compiler.read_document(&resolved_input, false, false);
     while !compiler.pending.is_empty() {
         compiler.commit_pending()?;
     }
@@ -605,16 +615,21 @@ struct Compiler<'a> {
     terrain_tiles: Option<&'a terrain_atlas::TileCache>,
     definitions: HashMap<PathBuf, Rc<Definitions>>,
     forward_inheritance: HashMap<PathBuf, HashMap<usize, usize>>,
+    inherited_bases:
+        RefCell<HashMap<(PathBuf, String, String, bool), static_assets::game_object::Element>>,
     xml_fragments: HashMap<PathBuf, Rc<str>>,
     game_object_schema: Option<Arc<static_assets::game_object::Schema>>,
     music_headers: HashMap<PathBuf, static_assets::music::Header>,
     reference_directory: Option<&'a Path>,
     source_references: Option<&'a mut sdk_static::SourceReferences>,
+    dxt1_mode: Dxt1Mode,
     reference_mode: ReferenceMode,
     map_art_path: Option<PathBuf>,
     referenced_manifests: Vec<String>,
     reference_sources: HashSet<PathBuf>,
     external_ids: HashSet<AssetId>,
+    /// Source reads and lookups shared by the maps of one build.
+    source_files: Option<&'a SourceFiles>,
     map_mod_ids: HashSet<AssetId>,
 }
 
@@ -957,22 +972,14 @@ impl Compiler<'_> {
             .is_some_and(|root| path.starts_with(root))
     }
 
-    fn source_name(&self, path: &Path, relative_mods_path: bool) -> io::Result<Rc<str>> {
+    fn source_name(&self, path: &Path) -> io::Result<Rc<str>> {
         if let Some(relative) = sdk_relative_path(path, &self.root, &self.redirects) {
+            // EA lowercases with ToLowerInvariant and stores the name in the ANSI code page.
             let relative = relative
                 .to_str()
-                .filter(|name| name.is_ascii())
-                .ok_or_else(|| invalid(path, "source path must be ASCII"))?;
-            let prefix = if relative_mods_path {
-                "DATA:./"
-            } else {
-                "DATA:"
-            };
-            return Ok(format!(
-                "{prefix}{}",
-                relative.replace('\\', "/").to_ascii_lowercase()
-            )
-            .into());
+                .filter(|name| windows_1252(name).is_some())
+                .ok_or_else(|| invalid(path, "Illegal characters in path"))?;
+            return Ok(format!("DATA:{}", relative.replace('\\', "/").to_lowercase()).into());
         }
         if !self.is_external_map_file(path) {
             return Err(invalid(path, "XML lies outside the data root"));
@@ -987,13 +994,7 @@ impl Compiler<'_> {
         Ok(name.strip_prefix(r"\\?\").unwrap_or(name).into())
     }
 
-    fn read_document(
-        &mut self,
-        path: &Path,
-        tentative: bool,
-        art_include: bool,
-        relative_mods_path: bool,
-    ) -> io::Result<()> {
+    fn read_document(&mut self, path: &Path, tentative: bool, art_include: bool) -> io::Result<()> {
         if self.active.contains(path) {
             return Err(invalid(path, "include cycle"));
         }
@@ -1009,7 +1010,7 @@ impl Compiler<'_> {
         let document_order = self.next_document_order;
         self.next_document_order += 1;
         self.active.insert(path.to_path_buf());
-        let source = self.source_name(path, relative_mods_path)?;
+        let source = self.source_name(path)?;
         let xml: Rc<str> = if self.reference_directory.is_some() {
             self.read_static_xml(path)?
         } else {
@@ -1176,41 +1177,30 @@ impl Compiler<'_> {
             ));
         }
 
-        let cleaned = self.schema_cleaned_xml(node, path)?;
+        self.validate_schema(node, path)?;
         let encoders = self.encoders.as_ref().unwrap();
         let path = path.to_path_buf();
         let source = source.to_owned();
         let result = if kind == "AudioFile" {
-            let document = reparse_cleaned(cleaned.as_deref(), &path)?;
-            let input = self.prepare_audio_file(cleaned_node(node, document.as_ref()), &path)?;
+            let input = self.prepare_audio_file(node, &path)?;
             encoders.submit(move || time_asset(detailed, || input.encode(&path, &source)))?
         } else if matches!(kind, "OnDemandTexture" | "Texture") {
-            let document = reparse_cleaned(cleaned.as_deref(), &path)?;
-            let encode =
-                self.prepare_texture(cleaned_node(node, document.as_ref()), &path, &source)?;
+            let encode = self.prepare_texture(node, &path, &source)?;
             let cache = self.asset_cache.clone();
             encoders.submit(move || time_asset(detailed, || encode(cache.as_deref())))?
         } else {
-            let position = node.range().start;
             let node_id = node.id();
-            let xml = cleaned
-                .is_none()
-                .then(|| Arc::clone(shared_xml.get_or_insert_with(|| xml.into())));
+            let xml = Arc::clone(shared_xml.get_or_insert_with(|| xml.into()));
             let cache = self.asset_cache.clone();
             let mesh_schema = (kind == "W3DMesh")
                 .then(|| self.game_object_schema.clone())
                 .flatten();
             encoders.submit(move || {
                 time_asset(detailed, || {
-                    let text = cleaned.as_deref().or(xml.as_deref()).unwrap();
-                    let doc = Document::parse(text).map_err(|error| invalid(&path, error))?;
-                    let node = if cleaned.is_some() {
-                        doc.descendants()
-                            .find(|node| node.is_element() && node.range().start == position)
-                    } else {
-                        doc.get_node(node_id)
-                    }
-                    .ok_or_else(|| invalid(&path, "missing animation declaration"))?;
+                    let doc = Document::parse(&xml).map_err(|error| invalid(&path, error))?;
+                    let node = doc
+                        .get_node(node_id)
+                        .ok_or_else(|| invalid(&path, "missing animation declaration"))?;
                     let encode = || static_assets::compile_asset(node, &path, &source);
                     let mut asset = match cache {
                         Some(ref cache) => cache.xml(node, &path, &source, true, encode),
@@ -1295,7 +1285,12 @@ impl Compiler<'_> {
             {
                 return Err(invalid(path, "invalid Include element"));
             }
-            let source = required(include, "source", path)?;
+            let source = include
+                .attribute("source")
+                .filter(|source| !source.trim().is_empty() && windows_1252(source).is_some())
+                .ok_or_else(|| {
+                    invalid(path, "expected a nonempty Windows-1252 source attribute")
+                })?;
             let kind = required(include, "type", path)?;
             let included_tentative = match kind {
                 "all" => tentative,
@@ -1309,7 +1304,7 @@ impl Compiler<'_> {
             let art_include = source
                 .split_once(':')
                 .is_some_and(|(alias, _)| alias.trim_start().eq_ignore_ascii_case("art"));
-            let (target, relative_mods_path) = match self.resolve_with_origin(path, source) {
+            let target = match self.resolve(path, source) {
                 Err(error)
                     if error.kind() == io::ErrorKind::NotFound
                         && matches!(
@@ -1337,7 +1332,7 @@ impl Compiler<'_> {
                     .or_default()
                     .push(target.clone());
             }
-            self.read_document(&target, included_tentative, art_include, relative_mods_path)?;
+            self.read_document(&target, included_tentative, art_include)?;
             if let Some(included) = self.definitions.get(&target) {
                 merge_definitions(definitions, included, path)?;
             }
@@ -1369,6 +1364,14 @@ impl Compiler<'_> {
         }
         let mut index = 0;
         let mut pending = Vec::new();
+        // Promoted instances often share a source file; parse each file once.
+        let sources: HashMap<*const u8, Rc<str>> = self
+            .tentative
+            .values()
+            .flatten()
+            .map(|candidate| (candidate.xml.as_ptr(), candidate.xml.clone()))
+            .collect();
+        let mut documents: HashMap<*const u8, Document<'_>> = HashMap::new();
         while index < self.assets.len() {
             let asset = &self.assets[index];
             for reference in asset.references.iter().chain(&asset.weak_references) {
@@ -1471,8 +1474,14 @@ impl Compiler<'_> {
                         "instance and external reference resolve to the same asset ID",
                     ));
                 }
-                let document = Document::parse(&candidate.xml)
-                    .map_err(|error| invalid(&candidate.path, error))?;
+                let key = candidate.xml.as_ptr();
+                let document = match documents.entry(key) {
+                    std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                    std::collections::hash_map::Entry::Vacant(entry) => entry.insert(
+                        Document::parse(&sources[&key])
+                            .map_err(|error| invalid(&candidate.path, error))?,
+                    ),
+                };
                 let node = document
                     .get_node(candidate.node)
                     .ok_or_else(|| invalid(&candidate.path, "missing instance declaration"))?;
@@ -1500,13 +1509,9 @@ impl Compiler<'_> {
         path: &Path,
         source: &str,
     ) -> io::Result<CompiledAsset> {
-        let cleaned = if node.attribute("inheritFrom").is_none() {
-            self.schema_cleaned_xml(node, path)?
-        } else {
-            None
-        };
-        let document = reparse_cleaned(cleaned.as_deref(), path)?;
-        let node = cleaned_node(node, document.as_ref());
+        if node.attribute("inheritFrom").is_none() {
+            self.validate_schema(node, path)?;
+        }
         match node.tag_name().name() {
             "AudioFile" => self.compile_audio_file(node, path, source),
             "AudioFileMP3Passthrough" => self.compile_mp3_passthrough(node, path, source),
@@ -1527,13 +1532,13 @@ impl Compiler<'_> {
         }
     }
 
-    fn schema_cleaned_xml(&self, node: Node<'_, '_>, path: &Path) -> io::Result<Option<String>> {
+    fn validate_schema(&self, node: Node<'_, '_>, path: &Path) -> io::Result<()> {
         if let Some(schema) = &self.game_object_schema
             && self.reference_mode.validates_schema()
         {
             return schema.validate(node, path);
         }
-        Ok(None)
+        Ok(())
     }
 
     fn compile_effective_asset(
@@ -1542,9 +1547,8 @@ impl Compiler<'_> {
         path: &Path,
         source: &str,
     ) -> io::Result<CompiledAsset> {
-        let cleaned = self.schema_cleaned_xml(node, path)?;
-        let document = reparse_cleaned(cleaned.as_deref(), path)?;
-        self.compile_schema_leaf(cleaned_node(node, document.as_ref()), path, source)
+        self.validate_schema(node, path)?;
+        self.compile_schema_leaf(node, path, source)
     }
 
     fn compile_schema_leaf(
@@ -1586,11 +1590,6 @@ impl Compiler<'_> {
     }
 
     fn resolve(&self, document: &Path, value: &str) -> io::Result<PathBuf> {
-        self.resolve_with_origin(document, value)
-            .map(|(path, _)| path)
-    }
-
-    fn resolve_with_origin(&self, document: &Path, value: &str) -> io::Result<(PathBuf, bool)> {
         let value = value.trim().replace('\\', "/");
         let alias = value.split_once(':');
         let relative = alias.map_or(value.as_str(), |(_, relative)| relative);
@@ -1608,7 +1607,7 @@ impl Compiler<'_> {
                 format!("expected relative path {value:?}"),
             ));
         }
-        let (path, relative_mods_path) = if let Some((alias, _)) = alias {
+        let path = if let Some((alias, _)) = alias {
             let alias = alias.to_ascii_lowercase();
             let roots = match alias.as_str() {
                 "data" => &self.data_paths[..],
@@ -1633,17 +1632,12 @@ impl Compiler<'_> {
                 .iter()
                 .find_map(|root| {
                     let candidate = root.join(bucket).join(path);
-                    if candidate.is_file() {
-                        // EA's map build preserves `./Mods` in source names.
-                        // Mod Studio's AptUI build uses `.\Mods`, which EA normalizes.
-                        let relative_mods_path = alias == "data"
-                            && self.reference_mode == ReferenceMode::Map
-                            && root == &self.root.join("Mods");
-                        return Some((candidate, relative_mods_path));
+                    if self.is_file(&candidate) {
+                        return Some(candidate);
                     }
                     if self.map_art_path.as_ref() == Some(root) && !bucket.is_empty() {
                         let flat = root.join(path);
-                        return flat.is_file().then_some((flat, false));
+                        return self.is_file(&flat).then_some(flat);
                     }
                     None
                 })
@@ -1657,9 +1651,12 @@ impl Compiler<'_> {
                     )
                 })?
         } else {
-            (document.with_file_name(path), false)
+            document.with_file_name(path)
         };
-        let resolved = read_with_context(&path, |path| path.canonicalize())?;
+        let resolved = match self.source_files {
+            Some(files) => files.canonicalize(&path)?,
+            None => read_with_context(&path, |path| path.canonicalize())?,
+        };
         if !resolved.starts_with(&self.root)
             && !self.is_external_map_file(&resolved)
             && !self
@@ -1669,7 +1666,7 @@ impl Compiler<'_> {
         {
             return Err(invalid(&resolved, "path lies outside the data root"));
         }
-        Ok((resolved, relative_mods_path))
+        Ok(resolved)
     }
 
     fn read_reference(&mut self, document: &Path, source: &str) -> io::Result<()> {
@@ -1697,10 +1694,10 @@ impl Compiler<'_> {
             .with_extension("manifest");
         let mut name = relative
             .to_str()
-            .filter(|name| name.is_ascii())
-            .ok_or_else(|| invalid(document, "manifest reference path must be ASCII"))?
+            .filter(|name| windows_1252(name).is_some())
+            .ok_or_else(|| invalid(document, "Illegal characters in path"))?
             .replace('/', "\\")
-            .to_ascii_lowercase();
+            .to_lowercase();
         let directory = self.reference_directory.unwrap();
         let mut relative = relative;
         if let Some(file @ ("static.manifest" | "global.manifest" | "audio.manifest")) =
@@ -1740,10 +1737,10 @@ impl Compiler<'_> {
                     .relative_directory
                     .join(&manifest_name)
                     .to_str()
-                    .filter(|name| name.is_ascii())
-                    .ok_or_else(|| invalid(document, "manifest reference path must be ASCII"))?
+                    .filter(|name| windows_1252(name).is_some())
+                    .ok_or_else(|| invalid(document, "Illegal characters in path"))?
                     .replace('/', "\\")
-                    .to_ascii_lowercase();
+                    .to_lowercase();
                 if !self.referenced_manifests.contains(&name) {
                     let sibling = references.output.join(&manifest_name);
                     let stream_root = references.output.clone();
@@ -2116,8 +2113,12 @@ impl Compiler<'_> {
                     .or_else(|| {
                         reference.external_id(&worldbuilder_ids).map(|id| {
                             let declared = reference.declared_id();
-                            if self.reference_mode == ReferenceMode::SdkStatic
-                                && declared.type_id == RENDER_ASSET_TYPE
+                            // EA leaves WorldBuilder render imports at their declared
+                            // type until Fix Assets links the concrete model or mesh.
+                            if declared.type_id == RENDER_ASSET_TYPE
+                                && (self.reference_mode == ReferenceMode::SdkStatic
+                                    || (self.reference_mode == ReferenceMode::Map
+                                        && !fix_map_assets))
                             {
                                 declared
                             } else {
@@ -2188,6 +2189,22 @@ impl Compiler<'_> {
             }
         }
         let mut stock_size = 0u32;
+        let sources = self
+            .assets
+            .iter()
+            .map(|asset| {
+                windows_1252(&asset.source)
+                    .ok_or_else(|| invalid(Path::new(&*asset.source), "Illegal characters in path"))
+            })
+            .collect::<io::Result<Vec<_>>>()?;
+        let reference_names = self
+            .referenced_manifests
+            .iter()
+            .map(|name| {
+                windows_1252(name)
+                    .ok_or_else(|| invalid(Path::new(name), "Illegal characters in path"))
+            })
+            .collect::<io::Result<Vec<_>>>()?;
         let mut assets = Vec::new();
         if fix_map_assets
             && self.reference_mode == ReferenceMode::Map
@@ -2232,7 +2249,11 @@ impl Compiler<'_> {
             }
         }
         let mut weak_references = Vec::new();
-        if self.reference_mode == ReferenceMode::SdkStatic {
+        // EA's raw streams also store weak links to promoted instances between
+        // the counted reference lists. Fix Assets drops these extra records.
+        if self.reference_mode == ReferenceMode::SdkStatic
+            || (self.reference_mode == ReferenceMode::Map && !fix_map_assets)
+        {
             let included_instances: HashSet<_> = self
                 .ids
                 .iter()
@@ -2288,7 +2309,7 @@ impl Compiler<'_> {
                 instance_hash,
                 chunk_sizes,
                 name: asset.name.as_bytes(),
-                source_file_name: asset.source.as_bytes(),
+                source_file_name: &sources[index],
                 references: AssetReferences::from_ids(references),
                 tokenized: Some(u32::from(asset.tokenized)),
             }
@@ -2319,14 +2340,10 @@ impl Compiler<'_> {
                     is_patch: true,
                 })
                 .into_iter()
-                .chain(
-                    self.referenced_manifests
-                        .iter()
-                        .map(|path| ReferencedManifest {
-                            path: path.as_bytes(),
-                            is_patch: false,
-                        }),
-                )
+                .chain(reference_names.iter().map(|path| ReferencedManifest {
+                    path,
+                    is_patch: false,
+                }))
                 .collect(),
         }
         .encode_with_weak_references(&weak_references)
@@ -2564,6 +2581,20 @@ fn hash_xml_with_encoding(
 }
 
 const WINDOWS_1252_EXTENDED: &str = "€\u{81}‚ƒ„…†‡ˆ‰Š‹Œ\u{8d}Ž\u{8f}\u{90}‘’“”•–—˜™š›œ\u{9d}žŸ";
+
+/// Decodes Windows-1252 bytes, such as the path names EA stores in manifests.
+pub(crate) fn decode_windows_1252(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|&byte| match byte {
+            0x80..=0x9f => WINDOWS_1252_EXTENDED
+                .chars()
+                .nth(usize::from(byte - 0x80))
+                .unwrap(),
+            _ => char::from(byte),
+        })
+        .collect()
+}
 
 fn windows_1252(text: &str) -> Option<Cow<'_, [u8]>> {
     if text.is_ascii() {
@@ -2840,18 +2871,6 @@ fn reparse_cleaned<'a>(xml: Option<&'a str>, path: &Path) -> io::Result<Option<D
         .map_err(|error| invalid(path, error))
 }
 
-fn cleaned_node<'a, 'input: 'a>(
-    node: Node<'a, 'input>,
-    document: Option<&'a Document<'input>>,
-) -> Node<'a, 'input> {
-    document.map_or(node, |document| {
-        document
-            .descendants()
-            .find(|cleaned| cleaned.is_element() && cleaned.range().start == node.range().start)
-            .expect("schema validation preserves the asset element")
-    })
-}
-
 fn warnings_enabled() -> bool {
     std::env::var_os("BAB_NO_WARNINGS").is_none_or(|value| value != "1")
 }
@@ -2893,10 +2912,92 @@ fn invalid(path: &Path, error: impl std::fmt::Display) -> io::Error {
     )
 }
 
+/// Source files do not change during a map build, so its maps share reads and lookups.
+#[derive(Default)]
+pub(super) struct SourceFiles {
+    text: Mutex<HashMap<PathBuf, Arc<str>>>,
+    files: Mutex<HashMap<PathBuf, bool>>,
+    canonical: Mutex<HashMap<PathBuf, PathBuf>>,
+}
+
+impl SourceFiles {
+    fn read(&self, path: &Path) -> io::Result<Rc<str>> {
+        let cached = self.text.lock().unwrap().get(path).cloned();
+        let text = match cached {
+            Some(text) => text,
+            None => {
+                let text: Arc<str> = read_with_context(path, fs::read_to_string)?.into();
+                let mut texts = self.text.lock().unwrap();
+                texts.entry(path.to_path_buf()).or_insert(text).clone()
+            }
+        };
+        Ok(Rc::from(&*text))
+    }
+
+    fn is_file(&self, path: &Path) -> bool {
+        if let Some(&found) = self.files.lock().unwrap().get(path) {
+            return found;
+        }
+        let found = path.is_file();
+        self.files.lock().unwrap().insert(path.to_path_buf(), found);
+        found
+    }
+
+    fn canonicalize(&self, path: &Path) -> io::Result<PathBuf> {
+        if let Some(resolved) = self.canonical.lock().unwrap().get(path) {
+            return Ok(resolved.clone());
+        }
+        let resolved = read_with_context(path, |path| path.canonicalize())?;
+        let mut canonical = self.canonical.lock().unwrap();
+        canonical.insert(path.to_path_buf(), resolved.clone());
+        Ok(resolved)
+    }
+}
+
+impl Compiler<'_> {
+    fn is_file(&self, path: &Path) -> bool {
+        self.source_files
+            .map_or_else(|| path.is_file(), |files| files.is_file(path))
+    }
+
+    fn read_source_text(&self, path: &Path) -> io::Result<Rc<str>> {
+        match self.source_files {
+            Some(files) => files.read(path),
+            None => read_with_context(path, fs::read_to_string).map(Into::into),
+        }
+    }
+}
+
 fn read_with_context<'a, T>(
     path: &'a Path,
     read: impl FnOnce(&'a Path) -> io::Result<T>,
 ) -> io::Result<T> {
     read(path)
         .map_err(|error| io::Error::new(error.kind(), format!("{} ({error})", path.display())))
+}
+
+#[cfg(test)]
+mod source_file_tests {
+    use super::SourceFiles;
+    use std::fs;
+
+    #[test]
+    fn shared_source_files_match_direct_reads() {
+        let root = std::env::temp_dir().join(format!("bab-source-files-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let path = root.join("Map.xml");
+        fs::write(&path, "<AssetDeclaration/>").unwrap();
+        let files = SourceFiles::default();
+        for _ in 0..2 {
+            assert_eq!(&*files.read(&path).unwrap(), "<AssetDeclaration/>");
+            assert!(files.is_file(&path));
+            assert_eq!(
+                files.canonicalize(&path).unwrap(),
+                path.canonicalize().unwrap()
+            );
+        }
+        assert!(!files.is_file(&root.join("Missing.xml")));
+        assert!(files.canonicalize(&root.join("Missing.xml")).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
 }

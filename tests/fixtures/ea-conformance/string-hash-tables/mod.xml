@@ -1,0 +1,14 @@
+<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+  <!-- Declared tables sort with the order-84 types (after ShaderOverride, ConnectionLineManager; before EngagingContent). -->
+  <EngagingContent id="engage" TitleId="" DescId="" ImageId=""/>
+  <StringHashTable Version="300273510" id="Records" StringHashBin="INSTANCEID">
+    <StringAndHash Hash="0x10" Text="Hex"/>
+    <StringAndHash Text="NoHash"/>
+    <StringAndHash/>
+    <StringAndHash Hash="7" Text=""/>
+    <StringAndHash Hash="4294967295" Text="Ünïcode &amp; more"/>
+  </StringHashTable>
+  <ConnectionLineManager id="Links"><FXShader ShaderName="Infantry.fx" TechniqueIndex="0"/></ConnectionLineManager>
+  <StringHashTable Version="300273510" id="Empty" StringHashBin="POID"/>
+  <ShaderOverride id="Shader"><Rule ReplaceShaderName="a.fx" ReplaceTechniqueName="t"/></ShaderOverride>
+</AssetDeclaration>

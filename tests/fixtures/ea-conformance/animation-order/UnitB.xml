@@ -1,0 +1,9 @@
+<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+  <GameObject id="UnitB">
+    <Draws><ScriptedModelDraw id="Draw">
+      <ModelConditionState ParseCondStateType="PARSE_DEFAULT"><Model Name="Skel"/></ModelConditionState>
+      <AnimationState ParseCondStateType="PARSE_DEFAULT"><Animation AnimationName="AnimB"/></AnimationState>
+    </ScriptedModelDraw></Draws>
+    <Body><PropBody id="Hull"/></Body>
+  </GameObject>
+</AssetDeclaration>

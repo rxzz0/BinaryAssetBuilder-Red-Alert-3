@@ -1,8 +1,8 @@
 #![forbid(unsafe_code)]
 
-use crate::big::{stage_big, stage_misc_big};
+use crate::big::{list_misc_big, stage_big, stage_misc_big};
 use crate::compile::{
-    CompiledStream, MapBuildOptions, SdkStaticOptions, build_summary, compile_apt_ui,
+    CompiledStream, Dxt1Mode, MapBuildOptions, SdkStaticOptions, build_summary, compile_apt_ui,
     compile_apt_ui_directory, compile_map, compile_sdk_global, compile_sdk_maps_with_options,
     compile_sdk_static_with_options, compile_static, finish_build_source_report,
     finish_detailed_build_log, merge_assets, sdk_coverage, verify_ea_batch, write_compiled_stream,
@@ -29,13 +29,14 @@ Usage
   BinaryAssetBuilderRA3.exe compile-static <file.xml> --data-root <directory> --references <directory> --output <new-directory>
   BinaryAssetBuilderRA3.exe compile-map <file.xml> --data-root <directory> --references <directory> --output <new-directory>
   BinaryAssetBuilderRA3.exe compile-maps-sdk <maps-directory> --sdk-root <directory> --references <builtmods-directory> --output <maps-directory> [--game-data <directory>] [--skip-precompiled] [--merge-assets] [--skip-fix] [--map-version <suffix>]
-  BinaryAssetBuilderRA3.exe compile-static-sdk <file.xml> --sdk-root <directory> --output <builtmods-directory> [--game-data <directory>] [--string-hashes] [--dxt1-three-color]
+  BinaryAssetBuilderRA3.exe compile-static-sdk <file.xml> --sdk-root <directory> --output <builtmods-directory> [--game-data <directory>] [--string-hashes] [--dxt1-three-color | --dxt1-four-color]
   BinaryAssetBuilderRA3.exe compile-global-sdk <additionalmaps-directory> --sdk-root <directory> --output <builtmods-directory> [--game-data <directory>]
   BinaryAssetBuilderRA3.exe merge-assets <file.manifest> --assets <directory>
   BinaryAssetBuilderRA3.exe finalize-stream <file.manifest> [--sort|--sort-only]
   BinaryAssetBuilderRA3.exe fix-assets <mod.manifest> --references <builtmods-directory> [--game-data <directory>] [--allow-missing-references]
   BinaryAssetBuilderRA3.exe pack-big <directory> --output <file.big> [--reuse <previous.big>]
   BinaryAssetBuilderRA3.exe pack-misc-big <mod-directory> --output <file.big> [--reuse <previous.big>]
+  BinaryAssetBuilderRA3.exe list-misc-big <mod-directory> --output <list.txt>
   BinaryAssetBuilderRA3.exe relink <file.manifest> --assets <directory> --output <new-directory>
   BinaryAssetBuilderRA3.exe sdk-coverage <schema-directory>
   BinaryAssetBuilderRA3.exe verify-ea-batch <file.xml> <ea.manifest> <ea-assets-directory>
@@ -81,6 +82,7 @@ fn run_cli(args: &[OsString]) -> ExitCode {
                         | "fix-assets"
                         | "pack-big"
                         | "pack-misc-big"
+                        | "list-misc-big"
                 )
         })
     {
@@ -212,6 +214,23 @@ fn run_cli(args: &[OsString]) -> ExitCode {
                 }
             }
         }
+        [command, input, flag, output] if command == "list-misc-big" && flag == "--output" => {
+            let output = Path::new(output);
+            match list_misc_big(Path::new(input), output) {
+                Ok(Some(count)) => {
+                    build_summary(format_args!(
+                        "Listed {count} Misc.big files at {}",
+                        output.display()
+                    ));
+                    ExitCode::SUCCESS
+                }
+                Ok(None) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("{} ({error})", output.display());
+                    ExitCode::FAILURE
+                }
+            }
+        }
         [command, input, assets_flag, assets, output_flag, output]
             if command == "relink" && assets_flag == "--assets" && output_flag == "--output" =>
         {
@@ -254,10 +273,14 @@ fn run_cli(args: &[OsString]) -> ExitCode {
                     Some("--string-hashes") if static_stream && !static_options.string_hashes => {
                         static_options.string_hashes = true;
                     }
-                    Some("--dxt1-three-color")
-                        if static_stream && !static_options.dxt1_three_color =>
+                    Some(flag @ ("--dxt1-three-color" | "--dxt1-four-color"))
+                        if static_stream && static_options.dxt1_mode == Dxt1Mode::Mixed =>
                     {
-                        static_options.dxt1_three_color = true;
+                        static_options.dxt1_mode = if flag == "--dxt1-four-color" {
+                            Dxt1Mode::FourColor
+                        } else {
+                            Dxt1Mode::ThreeColor
+                        };
                     }
                     _ => {
                         eprintln!("{USAGE}");

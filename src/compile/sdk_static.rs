@@ -40,7 +40,7 @@ pub fn compile_sdk_static_with_string_hashes(
 #[derive(Clone, Copy, Default)]
 pub struct SdkStaticOptions {
     pub string_hashes: bool,
-    pub dxt1_three_color: bool,
+    pub dxt1_mode: super::Dxt1Mode,
 }
 
 /// Compiles a static SDK stream with the selected build options.
@@ -52,7 +52,7 @@ pub fn compile_sdk_static_with_options(
 ) -> io::Result<()> {
     let SdkStaticOptions {
         string_hashes,
-        dxt1_three_color,
+        dxt1_mode,
     } = options;
     let (input, relative, redirected_sdk) = sdk_input(input, sdk_root, None)?;
     let relative_directory = relative.parent().unwrap();
@@ -82,7 +82,7 @@ pub fn compile_sdk_static_with_options(
                 exports: HashMap::new(),
                 streams: Vec::new(),
                 string_hashes: string_hashes.then(StringHashes::default),
-                dxt1_three_color,
+                dxt1_mode,
             };
             let (main, _) = compile_with_source_references(
                 &input,
@@ -141,7 +141,7 @@ pub(super) struct SourceReferences {
     exports: HashMap<PathBuf, HashSet<AssetId>>,
     streams: Vec<(PathBuf, CompiledStream)>,
     pub(super) string_hashes: Option<StringHashes>,
-    pub(super) dxt1_three_color: bool,
+    pub(super) dxt1_mode: super::Dxt1Mode,
 }
 
 impl SourceReferences {
@@ -163,7 +163,7 @@ impl SourceReferences {
             .strip_prefix(&self.source_directory)
             .unwrap_or(Path::new(""));
         let stem = directory.join(stream_stem(source)?);
-        let stem = PathBuf::from(stem.as_os_str().to_ascii_lowercase());
+        let stem = PathBuf::from(stem.to_string_lossy().to_lowercase());
         if self.string_hashes.is_some() && stem == Path::new("stringhashes") {
             return Err(invalid(
                 source,
@@ -225,9 +225,9 @@ fn stream_stem(source: &Path) -> io::Result<String> {
     source
         .file_stem()
         .and_then(OsStr::to_str)
-        .filter(|stem| stem.is_ascii())
-        .map(str::to_ascii_lowercase)
-        .ok_or_else(|| invalid(source, "expected an ASCII stream name"))
+        .filter(|stem| super::windows_1252(stem).is_some())
+        .map(str::to_lowercase)
+        .ok_or_else(|| invalid(source, "Illegal characters in path"))
 }
 
 /// Compiles all map metadata streams in the SDK additionalmaps directory.
@@ -280,7 +280,8 @@ fn sdk_input(
     if !mods.eq_ignore_ascii_case("mods") || !data.eq_ignore_ascii_case("data") {
         return Err(invalid(input, "expected an SDK Mods/<mod>/Data input"));
     }
-    let relative = PathBuf::from(relative.as_os_str().to_ascii_lowercase());
+    // EA lowercases output paths with ToLowerInvariant.
+    let relative = PathBuf::from(relative.to_string_lossy().to_lowercase());
     Ok((resolved, relative, redirect))
 }
 

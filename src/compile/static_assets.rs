@@ -84,6 +84,7 @@ fn encoder(type_name: &str) -> Option<(u32, u8, Marshal)> {
         "HealthBarTemplate" => (0xaa4f_0d82, 4, global_ui::health_bar_template),
         "MpGameRules" => (0x34d9_1648, 5, mp_game_rules),
         "Video" => (0x8433_efa6, 6, video),
+        "StringHashTable" => (super::string_hash_stream::TYPE_HASH, 84, string_hash_table),
         "HealthBarSettings" => (0xf62c_9169, 7, global_ui::health_bar_settings),
         "UnitIntro" => (0x5708_06d2, 8, unit_intro),
         "UnitTypeIcon" => (0xf9e6_8b56, 52, global_ui::unit_type_icon),
@@ -532,6 +533,16 @@ pub(super) fn validate_attributes(
     Ok(())
 }
 
+fn string_hash_table(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> {
+    validate_attributes(node, &["id", "StringHashBin", "Version"], path)?;
+    let (payload, relocations) = super::string_hash_stream::encode_declared_table(node, path)?;
+    Ok(Marshaled {
+        payload,
+        relocations,
+        ..Marshaled::default()
+    })
+}
+
 fn video(node: Node<'_, '_>, path: &Path) -> io::Result<Marshaled> {
     validate_attributes(
         node,
@@ -698,7 +709,7 @@ fn duration_frames(value: &str) -> u32 {
     (millis * 0.005).ceil() as i64 as u32
 }
 
-fn sage_uint(value: &str, name: &str, path: &Path) -> io::Result<u32> {
+pub(super) fn sage_uint(value: &str, name: &str, path: &Path) -> io::Result<u32> {
     let value = value.trim();
     let number = if value == "0.0" {
         Ok(0)

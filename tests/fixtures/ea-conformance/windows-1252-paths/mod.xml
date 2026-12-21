@@ -1,0 +1,9 @@
+<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+  <!-- EA accepts Windows-1252 file names and stores them lowercased in that code page. -->
+  <Includes>
+    <Include type="all" source="Ünit Œ.xml"/>
+    <Include type="reference" source="ÄLib.xml"/>
+    <Include type="reference" source="Sübdir/library.xml"/>
+  </Includes>
+  <VideoEventList id="Intro"><EventList><Movie MovieAsset="LibraryVideo"/><Movie MovieAsset="SubVideo"/></EventList></VideoEventList>
+</AssetDeclaration>

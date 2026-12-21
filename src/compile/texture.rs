@@ -70,10 +70,7 @@ impl Compiler<'_> {
         ) {
             return Err(invalid(path, "invalid texture OutputFormat"));
         }
-        let dxt1_three_color = self
-            .source_references
-            .as_deref()
-            .is_some_and(|references| references.dxt1_three_color);
+        let dxt1_mode = self.dxt1_mode;
         let xml_hash = hash_xml(node, type_hash ^ TEXTURE_COMPILER_VERSION, path)?;
         let name = name.to_owned();
         let kind = kind.to_owned();
@@ -95,7 +92,7 @@ impl Compiler<'_> {
                             format!("TGA conversion for {kind} is unsupported"),
                         ));
                     }
-                    bytes = compile_tga(&bytes, mipmaps, &format, dxt1_three_color)
+                    bytes = compile_tga(&bytes, mipmaps, &format, dxt1_mode)
                         .map_err(|error| invalid(&input, error))?;
                 }
                 // EA applies conversion settings to source images and passes through prebuilt DDS data.
@@ -175,7 +172,7 @@ impl Compiler<'_> {
                         tga,
                         mipmaps,
                         &format,
-                        dxt1_three_color,
+                        dxt1_mode,
                     ),
                     bytes,
                     &source,
@@ -386,7 +383,7 @@ fn compile_tga(
     bytes: &[u8],
     mipmaps: bool,
     format: &str,
-    dxt1_three_color: bool,
+    dxt1_mode: Dxt1Mode,
 ) -> Result<Vec<u8>, &'static str> {
     let mut decoded = tga_to_dds(bytes)?;
     let (mut width, mut height) = (
@@ -426,7 +423,7 @@ fn compile_tga(
         "DXT1A" => bc1::Mode::Dxt1Alpha,
         "DXT3" => bc1::Mode::Dxt3,
         "DXT5" => bc1::Mode::Dxt5,
-        _ => select_dxt_mode(pixels, dxt1_three_color),
+        _ => select_dxt_mode(pixels, dxt1_mode),
     };
     let fourcc = match mode {
         bc1::Mode::Dxt3 => *b"DXT3",
@@ -459,7 +456,20 @@ fn compile_tga(
     Ok(dds)
 }
 
-fn select_dxt_mode(pixels: &[[u8; 4]], dxt1_three_color: bool) -> bc1::Mode {
+/// Palette mode for opaque DXT1 textures. EA's compressor picks one from uninitialized
+/// state, so the same texture can come out in any of them; mixed is the default.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash, Debug)]
+pub enum Dxt1Mode {
+    /// Each block uses whichever of four or three colors fits better.
+    #[default]
+    Mixed,
+    /// Every block uses three colors.
+    ThreeColor,
+    /// Every block uses four colors; the map default, as in most EA map builds.
+    FourColor,
+}
+
+fn select_dxt_mode(pixels: &[[u8; 4]], dxt1_mode: Dxt1Mode) -> bc1::Mode {
     let first = pixels[0][3];
     let mut uniform = true;
     let mut fractional = false;
@@ -472,10 +482,12 @@ fn select_dxt_mode(pixels: &[[u8; 4]], dxt1_three_color: bool) -> bc1::Mode {
     }
     if !uniform || !matches!(first, 0 | 255) {
         bc1::Mode::Dxt3
-    } else if dxt1_three_color {
-        bc1::Mode::Dxt1ThreeColor
     } else {
-        bc1::Mode::Dxt1
+        match dxt1_mode {
+            Dxt1Mode::Mixed => bc1::Mode::Dxt1,
+            Dxt1Mode::ThreeColor => bc1::Mode::Dxt1ThreeColor,
+            Dxt1Mode::FourColor => bc1::Mode::Dxt1FourColor,
+        }
     }
 }
 
@@ -545,11 +557,11 @@ mod tests {
             6, 12, 8, 49, 12, 12, 23, 68, 8, 20, 8, 59, 14, 19, 23, 78, 13, 43, 8, 89, 19, 42, 23,
             108, 15, 50, 8, 99, 21, 50, 23, 118,
         ];
-        let dds = compile_tga(&tga, false, "A8R8G8B8", false).unwrap();
+        let dds = compile_tga(&tga, false, "A8R8G8B8", Dxt1Mode::Mixed).unwrap();
         assert_eq!(&dds[12..24], &[4, 0, 0, 0, 2, 0, 0, 0, 32, 0, 0, 0]);
         assert_eq!(&dds[128..], &expected);
 
-        let mipped = compile_tga(&tga, true, "A8R8G8B8", false).unwrap();
+        let mipped = compile_tga(&tga, true, "A8R8G8B8", Dxt1Mode::Mixed).unwrap();
         validate_dds(&mipped).unwrap();
         assert_eq!(&mipped[8..12], &0xa1007u32.to_le_bytes());
         assert_eq!(&mipped[28..32], &3u32.to_le_bytes());
@@ -563,7 +575,7 @@ mod tests {
         tga[12] = 1;
         tga[14] = 1;
         tga.truncate(22);
-        let single = compile_tga(&tga, true, "A8R8G8B8", false).unwrap();
+        let single = compile_tga(&tga, true, "A8R8G8B8", Dxt1Mode::Mixed).unwrap();
         validate_dds(&single).unwrap();
         assert_eq!(&single[8..12], &0xa1007u32.to_le_bytes());
         assert_eq!(&single[28..32], &1u32.to_le_bytes());
@@ -594,7 +606,7 @@ mod tests {
     #[test]
     fn tga_uncompressed_rgb_formats_match_ea_mips() {
         let tga = gradient_tga(0, 0);
-        let rgb565 = compile_tga(&tga, true, "R5G6B5", false).unwrap();
+        let rgb565 = compile_tga(&tga, true, "R5G6B5", Dxt1Mode::Mixed).unwrap();
         validate_dds(&rgb565).unwrap();
         let words = rgb565.as_chunks::<4>().0;
         assert_eq!(u32::from_le_bytes(words[5]), 32);
@@ -621,9 +633,9 @@ mod tests {
             ]
         );
 
-        let xrgb = compile_tga(&tga, true, "X8R8G8B8", false).unwrap();
+        let xrgb = compile_tga(&tga, true, "X8R8G8B8", Dxt1Mode::Mixed).unwrap();
         validate_dds(&xrgb).unwrap();
-        let mut expected = compile_tga(&tga, true, "A8R8G8B8", false).unwrap();
+        let mut expected = compile_tga(&tga, true, "A8R8G8B8", Dxt1Mode::Mixed).unwrap();
         expected[80] = 0x40;
         expected[104..108].fill(0);
         for pixel in expected[128..].as_chunks_mut::<4>().0 {
@@ -635,8 +647,8 @@ mod tests {
     #[test]
     fn tga_fractional_alpha_selects_dxt5_and_matches_ea_mips() {
         let mut tga = gradient_tga(0, 0);
-        let auto = compile_tga(&tga, true, "DXT1", false).unwrap();
-        let explicit = compile_tga(&tga, true, "DXT5", false).unwrap();
+        let auto = compile_tga(&tga, true, "DXT1", Dxt1Mode::Mixed).unwrap();
+        let explicit = compile_tga(&tga, true, "DXT5", Dxt1Mode::Mixed).unwrap();
         validate_dds(&auto).unwrap();
         assert_eq!(auto, explicit);
         assert_eq!(&auto[84..88], b"DXT5");
@@ -653,7 +665,7 @@ mod tests {
         for alpha in tga[21..].iter_mut().step_by(4) {
             *alpha = 0;
         }
-        let clear = compile_tga(&tga, false, "DXT5", false).unwrap();
+        let clear = compile_tga(&tga, false, "DXT5", Dxt1Mode::Mixed).unwrap();
         assert_eq!(&clear[128..136], &[255, 255, 0, 0, 0, 0, 0, 0]);
     }
 
@@ -661,7 +673,7 @@ mod tests {
     fn tga_dxt3_and_dxt5_choose_ea_selectors_for_full_color_blocks() {
         let tga = gradient_tga(60, 36);
         for format in ["DXT3", "DXT5"] {
-            let dds = compile_tga(&tga, false, format, false).unwrap();
+            let dds = compile_tga(&tga, false, format, Dxt1Mode::Mixed).unwrap();
             assert_eq!(
                 &dds[136..],
                 &[0xad, 0xd3, 0x96, 0x14, 0x00, 0x00, 0x40, 0x55]
@@ -683,7 +695,7 @@ mod tests {
             36, 121, 255, 142, 248, 109, 255, 67, 242, 124, 255, 242, 208, 97, 255, 48, 49, 220,
             255, 181, 216, 210, 255,
         ]);
-        let dds = compile_tga(&tga, true, "DXT1", false).unwrap();
+        let dds = compile_tga(&tga, true, "DXT1", Dxt1Mode::Mixed).unwrap();
         validate_dds(&dds).unwrap();
         assert_eq!(&dds[12..24], &[8, 0, 0, 0, 4, 0, 0, 0, 16, 0, 0, 0]);
         assert_eq!(&dds[28..32], &4u32.to_le_bytes());
@@ -712,8 +724,8 @@ mod tests {
             tga.extend(row);
         }
 
-        let three_color = compile_tga(&tga, false, "DXT1", true).unwrap();
-        let default = compile_tga(&tga, false, "DXT1", false).unwrap();
+        let three_color = compile_tga(&tga, false, "DXT1", Dxt1Mode::ThreeColor).unwrap();
+        let default = compile_tga(&tga, false, "DXT1", Dxt1Mode::Mixed).unwrap();
         assert_eq!(
             &three_color[128..],
             &[0x82, 0x10, 0xb2, 0x94, 0x63, 0x63, 0x63, 0x63]
@@ -722,6 +734,34 @@ mod tests {
             &default[128..],
             &[0x71, 0x8c, 0x61, 0x10, 0x25, 0x25, 0x25, 0x25]
         );
+    }
+
+    #[test]
+    fn dxt1_four_color_encodes_color_blocks_like_dxt5() {
+        // An 8x4 opaque image: a varied block, then a solid block.
+        let mut tga = vec![0; 18];
+        tga[2] = 2;
+        tga[12] = 8;
+        tga[14] = 4;
+        tga[16] = 32;
+        tga[17] = 0x28;
+        let varied = [
+            1, 2, 4, 255, 20, 23, 21, 255, 96, 100, 97, 255, 137, 139, 138, 255,
+        ];
+        for _ in 0..4 {
+            tga.extend(varied);
+            tga.extend([96, 100, 97, 255].repeat(4));
+        }
+
+        let four = compile_tga(&tga, false, "DXT1", Dxt1Mode::FourColor).unwrap();
+        let dxt5 = compile_tga(&tga, false, "DXT5", Dxt1Mode::Mixed).unwrap();
+        assert_eq!(&four[84..88], b"DXT1");
+        for block in 0..2 {
+            let color = &four[128 + 8 * block..][..8];
+            assert_eq!(color, &dxt5[128 + 16 * block + 8..][..8]);
+            let [c0, c1] = [0, 2].map(|i| u16::from_le_bytes([color[i], color[i + 1]]));
+            assert!(c0 > c1, "block {block} is not a four-color block");
+        }
     }
 
     #[test]
@@ -753,7 +793,7 @@ mod tests {
             tga.extend([b, g, r, 255]);
         }
 
-        let dds = compile_tga(&tga, false, "DXT1", true).unwrap();
+        let dds = compile_tga(&tga, false, "DXT1", Dxt1Mode::ThreeColor).unwrap();
         assert_eq!(
             &dds[128..],
             &[0xee, 0x00, 0xe7, 0x87, 0x7f, 0xe5, 0x94, 0x55]
@@ -789,7 +829,7 @@ mod tests {
             tga.extend([b, g, r, 255]);
         }
 
-        let dds = compile_tga(&tga, false, "DXT1", false).unwrap();
+        let dds = compile_tga(&tga, false, "DXT1", Dxt1Mode::Mixed).unwrap();
         assert_eq!(
             &dds[128..],
             &[0x4f, 0xb9, 0x30, 0xb1, 0xae, 0xba, 0xab, 0xae]
@@ -815,8 +855,8 @@ mod tests {
             tga.extend(colors[index]);
         }
 
-        for three_color in [false, true] {
-            let dds = compile_tga(&tga, false, "DXT1", three_color).unwrap();
+        for mode in [Dxt1Mode::Mixed, Dxt1Mode::ThreeColor] {
+            let dds = compile_tga(&tga, false, "DXT1", mode).unwrap();
             assert_eq!(
                 &dds[128..],
                 &[0xab, 0xf1, 0x6c, 0xf9, 0xaa, 0xaa, 0xaa, 0xaa]
@@ -837,7 +877,7 @@ mod tests {
             tga.extend(colors[index]);
         }
 
-        let dds = compile_tga(&tga, false, "DXT1", false).unwrap();
+        let dds = compile_tga(&tga, false, "DXT1", Dxt1Mode::Mixed).unwrap();
         assert_eq!(
             &dds[128..],
             &[0x89, 0xc2, 0xa9, 0xca, 0x65, 0xa5, 0x5a, 0xa6]
@@ -928,7 +968,7 @@ mod tests {
         tga[17] = 0x28;
         tga.extend([0, 0, 255, 255].repeat(16));
 
-        let dxt1 = compile_tga(&tga, true, "DXT1", false).unwrap();
+        let dxt1 = compile_tga(&tga, true, "DXT1", Dxt1Mode::Mixed).unwrap();
         validate_dds(&dxt1).unwrap();
         assert_eq!(&dxt1[84..88], b"DXT1");
         assert_eq!(dxt1[28], 3);
@@ -942,7 +982,7 @@ mod tests {
         );
 
         tga[21] = 127;
-        let rgba = compile_tga(&tga, false, "A8R8G8B8", false).unwrap();
+        let rgba = compile_tga(&tga, false, "A8R8G8B8", Dxt1Mode::Mixed).unwrap();
         validate_dds(&rgba).unwrap();
         assert_eq!(rgba.len(), 128 + 16 * 4);
         assert_eq!(&rgba[128..132], &[0, 0, 255, 127]);
@@ -969,7 +1009,7 @@ mod tests {
         }
         let expected = [0x10, 0x84, 0xef, 0x7b, 0xaa, 0xaa, 0xaa, 0xaa];
         for format in ["DXT3", "DXT5"] {
-            let dds = compile_tga(&tga, true, format, false).unwrap();
+            let dds = compile_tga(&tga, true, format, Dxt1Mode::Mixed).unwrap();
             let end = dds.len();
             // The 4×2 and 2×1 mips both use interpolated color 2 for every texel.
             assert_eq!(dds[end - 40..end - 32], expected);
@@ -989,7 +1029,7 @@ mod tests {
             tga.extend([base, base + 33, base + 66, 128]);
         }
         for format in ["DXT3", "DXT5"] {
-            let dds = compile_tga(&tga, false, format, false).unwrap();
+            let dds = compile_tga(&tga, false, format, Dxt1Mode::Mixed).unwrap();
             assert_eq!(
                 &dds[136..144],
                 &[0x4d, 0xac, 0x45, 0x6a, 0xbd, 0x0a, 0x0a, 0x0a]
@@ -1007,7 +1047,7 @@ mod tests {
         tga[17] = 0x28;
         tga.extend([40, 90, 120, 0, 40, 90, 120, 255].repeat(8));
 
-        let dds = compile_tga(&tga, true, "DXT1A", false).unwrap();
+        let dds = compile_tga(&tga, true, "DXT1A", Dxt1Mode::Mixed).unwrap();
         validate_dds(&dds).unwrap();
         assert_eq!(&dds[84..88], b"DXT1");
         assert_eq!(
@@ -1020,7 +1060,7 @@ mod tests {
         );
 
         tga[18..].copy_from_slice(&[0, 0, 0, 0, 0, 0, 0, 255].repeat(8));
-        let black = compile_tga(&tga, false, "DXT1A", false).unwrap();
+        let black = compile_tga(&tga, false, "DXT1A", Dxt1Mode::Mixed).unwrap();
         assert_eq!(&black[128..], &[0, 0, 1, 0, 0x33, 0x33, 0x33, 0x33]);
     }
 
@@ -1038,7 +1078,7 @@ mod tests {
             }
         }
 
-        let dds = compile_tga(&tga, true, "DXT3", false).unwrap();
+        let dds = compile_tga(&tga, true, "DXT3", Dxt1Mode::Mixed).unwrap();
         let first_mip = &dds[128 + 4 * 16..];
         assert_eq!(first_mip[2] >> 4, 8);
     }
@@ -1053,7 +1093,7 @@ mod tests {
         tga[17] = 0x28;
         tga.extend([0, 0, 255, 128].repeat(16));
 
-        let dds = compile_tga(&tga, true, "DXT3", false).unwrap();
+        let dds = compile_tga(&tga, true, "DXT3", Dxt1Mode::Mixed).unwrap();
         assert_eq!(&dds[128..136], &[0x88; 8]);
         assert_eq!(&dds[144..152], &[0x88, 0, 0x88, 0, 0, 0, 0, 0]);
         assert_eq!(&dds[160..168], &[0x08, 0, 0, 0, 0, 0, 0, 0]);

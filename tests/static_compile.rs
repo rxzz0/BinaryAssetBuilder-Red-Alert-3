@@ -264,10 +264,134 @@ fn sdk_static_preserves_empty_w3d_render_reference_slots() {
         }]
     );
     let bin = fs::read(directory.join("mod.bin")).unwrap();
-    let word =
-        |offset: usize| u32::from_le_bytes(bin[offset + 4..offset + 8].try_into().unwrap());
+    let word = |offset: usize| u32::from_le_bytes(bin[offset + 4..offset + 8].try_into().unwrap());
     assert_eq!(word(8), 3);
     assert_eq!([word(28), word(44), word(60)], [0, 0, 1]);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn sdk_static_accepts_windows_1252_paths_like_ea() {
+    let root = scratch_root();
+    let data = root.join("Mods/Tëst ÄŒ/Data");
+    let output = root.join("builtmods");
+    fs::create_dir_all(&data).unwrap();
+    fs::write(
+        data.join("Mod.xml"),
+        r#"<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+  <Includes>
+    <Include type="all" source="Ünit.xml"/>
+    <Include type="reference" source="ÄLib.xml"/>
+  </Includes>
+</AssetDeclaration>"#,
+    )
+    .unwrap();
+    fs::write(
+        data.join("Ünit.xml"),
+        r#"<AssetDeclaration xmlns="uri:ea.com:eala:asset"><WeaponTemplate id="W"/></AssetDeclaration>"#,
+    )
+    .unwrap();
+    fs::write(
+        data.join("ÄLib.xml"),
+        r#"<AssetDeclaration xmlns="uri:ea.com:eala:asset"><Video id="V" Filename="v.bik"/></AssetDeclaration>"#,
+    )
+    .unwrap();
+
+    compile_sdk_static(&data.join("Mod.xml"), &root, &output).unwrap();
+    // EA lowercases with ToLowerInvariant and stores the name in Windows-1252.
+    let directory = output.join("mods/tëst äœ/data");
+    let bytes = fs::read(directory.join("mod.manifest")).unwrap();
+    let manifest = Manifest::parse(&bytes).unwrap();
+    assert_eq!(
+        manifest.assets[0].source_file_name,
+        b"DATA:mods/t\xebst \xe4\x9c/data/\xfcnit.xml"
+    );
+    assert_eq!(
+        manifest.referenced_manifests[0].path,
+        b"mods\\t\xebst \xe4\x9c\\data\\\xe4lib.manifest"
+    );
+    assert!(directory.join("älib.manifest").is_file());
+    // The Fix step reads the Windows-1252 reference names back.
+    // Any linked stream stands in for the stock WorldBuilder catalog.
+    fs::copy(
+        directory.join("älib.manifest"),
+        output.join("worldbuilder.manifest"),
+    )
+    .unwrap();
+    binary_asset_builder::fix_assets::fix_assets_allow_missing(
+        &directory.join("mod.manifest"),
+        &output,
+    )
+    .unwrap();
+
+    // Characters outside the code page stop EA ("Illegal characters in path").
+    let data = root.join("Mods/Tєst/Data");
+    fs::create_dir_all(&data).unwrap();
+    fs::write(
+        data.join("Mod.xml"),
+        r#"<AssetDeclaration xmlns="uri:ea.com:eala:asset"/>"#,
+    )
+    .unwrap();
+    let error = compile_sdk_static(&data.join("Mod.xml"), &root, &output).unwrap_err();
+    assert!(
+        error.to_string().contains("Illegal characters in path"),
+        "{error}"
+    );
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn sdk_static_compiles_declared_string_hash_tables_like_ea() {
+    let root = scratch_root();
+    let input = root.join("Mods/Probe/Data/Mod.xml");
+    let output = root.join("builtmods");
+    fs::create_dir_all(input.parent().unwrap()).unwrap();
+    fs::write(
+        &input,
+        r#"<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+  <StringHashTable Version="300273510" id="Table" StringHashBin="STRINGHASH">
+    <StringAndHash Hash="0x10" Text="Hex"/>
+    <StringAndHash Hash="9"/>
+  </StringHashTable>
+</AssetDeclaration>"#,
+    )
+    .unwrap();
+
+    compile_sdk_static(&input, &root, &output).unwrap();
+    let directory = output.join("mods/probe/data");
+    let bytes = fs::read(directory.join("mod.manifest")).unwrap();
+    assert_eq!(
+        Manifest::parse(&bytes).unwrap().assets[0].type_hash,
+        0xebfe_c3eb
+    );
+    // Both files start with the 4-byte stream checksum.
+    let words = |name: &str| -> Vec<u32> {
+        fs::read(directory.join(name)).unwrap()[4..]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|word| u32::from_le_bytes(*word))
+            .collect()
+    };
+    // Header (bin 3, two records at 16), records (hash, length, pointer), "Hex".
+    // EA writes the record without Text as a null string that is not relocated.
+    assert_eq!(
+        words("mod.bin"),
+        [
+            0,
+            3,
+            2,
+            16,
+            0x10,
+            3,
+            40,
+            9,
+            0,
+            0,
+            u32::from_le_bytes(*b"Hex\0")
+        ]
+    );
+    assert_eq!(words("mod.relo"), [12, 24, u32::MAX]);
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -1456,7 +1580,7 @@ fn sdk_warns_only_for_strong_references_without_changing_streams() {
 }
 
 #[test]
-fn sdk_schema_reports_required_errors_and_keeps_building_after_optional_warnings() {
+fn sdk_schema_violations_stop_the_build_like_ea() {
     let root = scratch_root();
     let data = root.join("Mods/Example/Data");
     let built = root.join("builtmods");
@@ -1493,12 +1617,13 @@ fn sdk_schema_reports_required_errors_and_keeps_building_after_optional_warnings
     )
     .unwrap();
     let input = data.join("Mod.xml");
-    let compile = |body, hide_warnings| {
+    let compile = |body: &str| {
         fs::write(
             &input,
             format!(
                 r#"<AssetDeclaration xmlns="uri:ea.com:eala:asset">
-                    <GameObject id="Example">{body}</GameObject>
+                    <GameObject id="Base"><Body><ActiveBody id="Body" MaxHealth="1"/></Body></GameObject>
+                    {body}
                 </AssetDeclaration>"#
             ),
         )
@@ -1510,58 +1635,74 @@ fn sdk_schema_reports_required_errors_and_keeps_building_after_optional_warnings
             .arg(&root)
             .arg("--output")
             .arg(&built)
-            .env("BAB_NO_WARNINGS", if hide_warnings { "1" } else { "0" })
+            .env("BAB_NO_WARNINGS", "1")
             .output()
             .unwrap()
     };
+    let valid = compile(
+        r#"<GameObject id="Example" inheritFrom="Base">
+           <Body><ActiveBody id="Body" MaxHealth="100" InitialHealth="50"/></Body></GameObject>"#,
+    );
+    assert!(valid.status.success(), "{valid:?}");
 
-    let optional_issues = r#"<Body><ActiveBody id="Body" MaxHealth="100" InitialHealth="bad"/></Body>
-           <Behaviors><Typo id="Unknown"/></Behaviors>"#;
-    let valid = compile(optional_issues, false);
-    let warnings = String::from_utf8(valid.stderr).unwrap();
-    assert!(valid.status.success(), "{warnings}");
-    for message in [
-        "Invalid value 'bad' for attribute 'InitialHealth'",
-        "Unexpected module 'Typo' in 'Behaviors'",
-    ] {
-        assert!(
-            warnings.lines().any(|line| {
-                line.starts_with("Warning: ")
-                    && line.contains(message)
-                    && line.contains("GameObject:Example")
-            }),
-            "{warnings}"
-        );
-    }
-    assert_eq!(warnings.lines().count(), 2, "{warnings}");
-    let path = built.join("mods/example/data/mod.manifest");
-    let manifest = fs::read(&path).unwrap();
-    let quiet = compile(optional_issues, true);
-    assert!(quiet.status.success());
-    assert!(quiet.stderr.is_empty());
-    assert_eq!(fs::read(path).unwrap(), manifest);
-
-    for (body, message) in [
-        ("", "Missing required element 'Body'"),
-        ("<Body><Typo/></Body>", "Unexpected module 'Typo' in 'Body'"),
-        ("<Body/>", "Missing required entry in 'Body'"),
+    let example = |body: &str| format!(r#"<GameObject id="Example">{body}</GameObject>"#);
+    let body = |attributes: &str| {
+        example(&format!(
+            r#"<Body><ActiveBody id="Body" MaxHealth="100" {attributes}/></Body>"#
+        ))
+    };
+    for (xml, message) in [
+        (example(""), "Missing required element 'Body'"),
+        (example("<Body><Typo/></Body>"), "Unexpected module 'Typo' in 'Body'"),
+        (example("<Body/>"), "Missing required entry in 'Body'"),
         (
-            r#"<Body><ActiveBody id="Body"/></Body>"#,
+            example(r#"<Body><ActiveBody id="Body"/></Body>"#),
             "Missing required attribute 'MaxHealth'",
         ),
         (
-            r#"<Body><ActiveBody id="Body" MaxHealth="bad"/></Body>"#,
+            example(r#"<Body><ActiveBody id="Body" MaxHealth="bad"/></Body>"#),
             "Invalid value 'bad' for attribute 'MaxHealth'",
         ),
         (
-            r#"<Body><ActiveBody id="Body" MaxHealth="-1"/></Body>"#,
+            example(r#"<Body><ActiveBody id="Body" MaxHealth="-1"/></Body>"#),
             "Invalid value '-1' for attribute 'MaxHealth'",
         ),
+        // EA's XSD validation also rejects optional values, modules and counts.
+        (
+            body(r#"InitialHealth="bad""#),
+            "Invalid value 'bad' for attribute 'InitialHealth'",
+        ),
+        (
+            body(r#"CheerRadius="500,0""#),
+            "Invalid value '500,0' for attribute 'CheerRadius'",
+        ),
+        (
+            body(r#"CheerRadius="500.0 ""#),
+            "Invalid value '500.0 ' for attribute 'CheerRadius'",
+        ),
+        (
+            body("").replace("</GameObject>", r#"<Behaviors><Typo id="Unknown"/></Behaviors></GameObject>"#),
+            "Unexpected module 'Typo' in 'Behaviors'",
+        ),
+        (
+            body("").replace("</GameObject>", "<Behaviors/><Behaviors/></GameObject>"),
+            "Too many 'Behaviors' elements in 'GameObject'",
+        ),
+        (
+            r#"<GameObject id="Example" inheritFrom="Base"><Behaviors><Typo id="Unknown"/></Behaviors></GameObject>"#
+                .to_owned(),
+            "Unexpected module 'Typo' in 'Behaviors'",
+        ),
+        (
+            r#"<GameObject id="Example" inheritFrom="Base"><Body><ActiveBody id="Body" MaxHealth="1" InitialHealth="bad"/></Body></GameObject>"#
+                .to_owned(),
+            "Invalid value 'bad' for attribute 'InitialHealth'",
+        ),
     ] {
-        let failed = compile(body, true);
+        let failed = compile(&xml);
         let error = String::from_utf8(failed.stderr).unwrap();
-        assert!(!failed.status.success());
-        assert!(error.contains(message), "{error}");
+        assert!(!failed.status.success(), "{xml}");
+        assert!(error.contains(message), "{xml}\n{error}");
     }
     fs::remove_dir_all(root).unwrap();
 }
@@ -2865,9 +3006,17 @@ fn sdk_static_audio_references_follow_the_active_schema() {
             },
         ]
     );
-    fs::write(&schema, audio_schema.replace("BaseAudioEventInfo", "BaseAssetType")).unwrap();
+    fs::write(
+        &schema,
+        audio_schema.replace("BaseAudioEventInfo", "BaseAssetType"),
+    )
+    .unwrap();
     let error = compile_sdk_static(&input, &root, &built).unwrap_err();
-    assert!(error.to_string().contains("invalid BaseAudioEventInfo reference"));
+    assert!(
+        error
+            .to_string()
+            .contains("invalid BaseAudioEventInfo reference")
+    );
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -2973,9 +3122,8 @@ fn sdk_global_preserves_empty_audio_entries_and_joins_reference_text() {
     assert_eq!(referenced_instances, [0x35e8_aae5, 0x3ace_9c7c]);
 
     let binary = fs::read(output.join("mapmetadata_audio.bin")).unwrap();
-    let word = |offset: usize| {
-        u32::from_le_bytes(binary[offset + 4..offset + 8].try_into().unwrap())
-    };
+    let word =
+        |offset: usize| u32::from_le_bytes(binary[offset + 4..offset + 8].try_into().unwrap());
     assert_eq!([word(0x80), word(0x88), word(0x90)], [1, 2, 1]);
     assert_eq!(
         [word(0x98), word(0xa4), word(0xb0), word(0xbc)],
@@ -3055,6 +3203,38 @@ fn sdk_global_compiles_multiplayer_colors_with_the_sdk_layout() {
     );
     assert!(!output.join("mapmetadata_firsterror.manifest").exists());
     assert!(!output.join(".rust-streams").exists());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn path_music_track_stores_windows_1252_paths_lowercased_like_ea() {
+    let root = scratch_root();
+    fs::create_dir_all(root.join("Müsik")).unwrap();
+    fs::write(
+        root.join("Müsik/Evënts.h"),
+        b"#define PATH_TRACK_Song 0x5678\r\n",
+    )
+    .unwrap();
+    fs::write(root.join("Müsik/SÖNG Œ.mus"), b"synthetic track bytes").unwrap();
+    let xml = root.join("pathmusic-1252.xml");
+    let document = |file: &str| {
+        format!(
+            r#"<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+                <PathMusicTrack id="Song" File="{file}" Type="MAIN" PathfinderTrackHeader="Müsik/Evënts.h"/>
+            </AssetDeclaration>"#
+        )
+    };
+    fs::write(&xml, document("Müsik/SÖNG Œ.mus")).unwrap();
+    let output = compile_static(&xml, &root, &root).unwrap();
+    // EA: ToLowerInvariant, then Windows-1252 bytes (ü fc, ö f6, œ 9c, ë eb).
+    let bin = &output.files.bin;
+    let contains = |needle: &[u8]| bin.windows(needle.len()).any(|window| window == needle);
+    assert!(contains(b"\\m\xfcsik\\s\xf6ng \x9c.mus\0"));
+    assert!(contains(b"\\m\xfcsik\\ev\xebnts.h\0"));
+
+    // A character outside Windows-1252 stops the build, as EA's "Illegal characters in path" does.
+    fs::write(&xml, document("Müsik/Sєng.mus")).unwrap();
+    assert!(compile_static(&xml, &root, &root).is_err());
     fs::remove_dir_all(root).unwrap();
 }
 
@@ -5075,10 +5255,44 @@ fn maps_link_worldbuilder_models_and_keep_local_overrides() {
         b"worldbuilder.11.manifest"
     );
 
+    // The raw map keeps BaseRenderAssetType until Fix Assets resolves StockModel.
+    use binary_asset_builder::compile::{MapBuildOptions, compile_sdk_maps_with_options};
+    let maps = root.join("Maps");
+    let probe = maps.join("Probe");
+    fs::create_dir_all(&probe).unwrap();
+    let xml = fs::read_to_string(&map).unwrap();
+    fs::write(probe.join("map.xml"), xml.replace("DATA:", "DATA:Data/")).unwrap();
+    let options = MapBuildOptions {
+        skip_fix: true,
+        ..MapBuildOptions::default()
+    };
+    compile_sdk_maps_with_options(&maps, &root, &root, &maps, None, false, options).unwrap();
+    let bytes = fs::read(probe.join("map.manifest")).unwrap();
+    let raw = Manifest::parse(&bytes).unwrap();
+    let raw_prop = raw.assets.iter().find(|a| a.id == stock_prop.id).unwrap();
+    let model = raw_prop.references.iter().next().unwrap();
+    assert_eq!(model.instance_id, stock_model.id.instance_id);
+    assert_eq!(
+        model.type_id,
+        binary_asset_builder::hash::fast_hash(b"BaseRenderAssetType")
+    );
+    // The weak Stump link is in the raw table, outside Prop's strong reference count.
+    assert_eq!(raw_prop.references.iter().len(), 1);
+    let stump = raw
+        .assets
+        .iter()
+        .find(|a| a.name == b"GameObject:Stump")
+        .unwrap();
+    let start = 48 + raw.assets.len() * 48;
+    let size = u32::from_le_bytes(bytes[32..36].try_into().unwrap()) as usize;
+    let (references, remainder) = bytes[start..start + size].as_chunks::<8>();
+    assert!(remainder.is_empty());
+    assert!(references.iter().any(|id| {
+        id[..4] == stump.id.type_id.to_le_bytes() && id[4..] == stump.id.instance_id.to_le_bytes()
+    }));
+
     // With both declarations included directly as instances, EA promotes the first one.
-    let direct_includes = fs::read_to_string(&map)
-        .unwrap()
-        .replace("DATA:shared.xml", "DATA:props.xml");
+    let direct_includes = xml.replace("DATA:shared.xml", "DATA:props.xml");
     fs::write(&map, direct_includes).unwrap();
     let stream = compile_map(&map, &root, &root).unwrap();
     let manifest = Manifest::parse(&stream.manifest).unwrap();
@@ -5138,6 +5352,101 @@ fn map_inheritance_uses_the_first_direct_instance_include() {
 }
 
 #[test]
+fn map_sibling_inherits_from_a_same_id_override_after_it_compiles() {
+    let root = scratch_root();
+    copy_bundled_sdk_schema(Path::new(env!("CARGO_MANIFEST_DIR")), &root);
+    let stock = compile_static_without_includes(&root);
+    fs::write(root.join("worldbuilder.manifest"), stock.manifest).unwrap();
+    let declaration = |body: &str| {
+        format!("<AssetDeclaration xmlns=\"uri:ea.com:eala:asset\">{body}</AssetDeclaration>")
+    };
+    fs::write(root.join("base.xml"), declaration(r#"
+        <GameObject id="Parent" EnergyProduction="11"><Body><PropBody id="Body"/></Body></GameObject>
+    "#)).unwrap();
+    let map = root.join("map.xml");
+    // The override resolves Parent from base.xml first; Child must still use the override.
+    let compile = |child: &str| {
+        fs::write(
+            &map,
+            declaration(&format!(
+                r#"
+            <Includes><Include type="instance" source="base.xml"/></Includes>
+            <GameObject id="Parent" inheritFrom="Parent" EnergyProduction="22"/>
+            <GameObject id="Child" inheritFrom="Parent"{child}/>
+        "#
+            )),
+        )
+        .unwrap();
+        compile_map(&map, &root, &root).unwrap().files.bin
+    };
+    let inherited = compile("");
+    assert_eq!(inherited, compile(r#" EnergyProduction="22""#));
+    assert_ne!(inherited, compile(r#" EnergyProduction="11""#));
+}
+
+#[test]
+fn map_inheritance_needs_a_direct_instance_include_at_every_level() {
+    let root = scratch_root();
+    copy_bundled_sdk_schema(Path::new(env!("CARGO_MANIFEST_DIR")), &root);
+    let stock = compile_static_without_includes(&root);
+    fs::write(root.join("worldbuilder.manifest"), stock.manifest).unwrap();
+    let declaration = |includes: &[(&str, &str)], body: &str| {
+        let includes: String = includes
+            .iter()
+            .map(|(kind, source)| format!(r#"<Include type="{kind}" source="{source}"/>"#))
+            .collect();
+        format!(
+            r#"<AssetDeclaration xmlns="uri:ea.com:eala:asset" xmlns:xai="uri:ea.com:eala:asset:instance"><Includes>{includes}</Includes>{body}</AssetDeclaration>"#
+        )
+    };
+    fs::write(
+        root.join("base.xml"),
+        declaration(
+            &[],
+            r#"<GameObject id="Base"><Behaviors><StealthDetectorUpdate id="D1" DetectionRange="25"/><StealthDetectorUpdate id="D2" DetectionRange="50"/></Behaviors><Body><PropBody id="Hull"/></Body></GameObject>"#,
+        ),
+    )
+    .unwrap();
+    let mid = r#"<GameObject id="Mid" inheritFrom="Base"><Behaviors><StealthDetectorUpdate id="D1" xai:joinAction="Remove"/><StealthDetectorUpdate id="D3" DetectionRange="75"/></Behaviors></GameObject>"#;
+    let map = root.join("map.xml");
+    // Each case: how mid.xml includes base.xml, how map.xml includes mid.xml, Leaf's parent.
+    let compile = |mid_kind: &str, map_kind: &str, parent: &str| {
+        fs::write(
+            root.join("mid.xml"),
+            declaration(&[(mid_kind, "base.xml")], mid),
+        )
+        .unwrap();
+        fs::write(
+            &map,
+            declaration(
+                &[(map_kind, "mid.xml")],
+                &format!(
+                    r#"<GameObject id="Leaf" inheritFrom="{parent}"><Behaviors><StealthDetectorUpdate id="D2" xai:joinAction="Remove"/></Behaviors></GameObject>"#
+                ),
+            ),
+        )
+        .unwrap();
+        compile_map(&map, &root, &root)
+    };
+    // EA 869 probes: three instance-included levels with removals build.
+    compile("instance", "instance", "Mid").unwrap();
+    for (mid_kind, map_kind, parent, message) in [
+        // A parent found through an all-include is refused at any level.
+        ("all", "instance", "Mid", "not included by 'instance'"),
+        ("instance", "all", "Mid", "not included by 'instance'"),
+        // An instance-included parent must come from a direct include.
+        ("instance", "instance", "Base", "expected one included base"),
+        ("all", "instance", "Base", "source XML is missing"),
+    ] {
+        let error = compile(mid_kind, map_kind, parent).err().unwrap();
+        assert!(
+            error.to_string().contains(message),
+            "{mid_kind}/{map_kind}/{parent}: {error}"
+        );
+    }
+}
+
+#[test]
 fn map_inheritance_removes_choice_modules_by_id_even_with_an_unknown_tag() {
     let root = scratch_root();
     copy_bundled_sdk_schema(Path::new(env!("CARGO_MANIFEST_DIR")), &root);
@@ -5191,6 +5500,48 @@ fn map_inheritance_removes_choice_modules_by_id_even_with_an_unknown_tag() {
         error
             .to_string()
             .contains("unexpected UnknownBehavior in Behaviors")
+    );
+}
+
+#[test]
+fn map_include_through_mods_uses_sdk_relative_source_name() {
+    let root = scratch_root();
+    let map = root.join("map.xml");
+    fs::create_dir_all(root.join("Mods/Example/Data")).unwrap();
+    fs::write(
+        &map,
+        r#"<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+        <Includes><Include type="all" source="overrides.xml"/></Includes>
+        <GameMap id="Map">
+            <WorldDict><AssetIdProperty Key="musicZone" Value="Shared"/></WorldDict>
+        </GameMap>
+        </AssetDeclaration>"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("overrides.xml"),
+        r#"<AssetDeclaration xmlns="uri:ea.com:eala:asset">
+        <Includes><Include type="instance" source="DATA:Example/Data/Shared.xml"/></Includes>
+        </AssetDeclaration>"#,
+    )
+    .unwrap();
+    fs::write(
+        root.join("Mods/Example/Data/Shared.xml"),
+        r#"<AssetDeclaration xmlns="uri:ea.com:eala:asset"><MusicPalette id="Shared"/></AssetDeclaration>"#,
+    )
+    .unwrap();
+    let stock = compile_static_without_includes(&root);
+    fs::write(root.join("worldbuilder.manifest"), stock.manifest).unwrap();
+    let stream = compile_map(&map, &root, &root).unwrap();
+    let manifest = Manifest::parse(&stream.manifest).unwrap();
+    let shared = manifest
+        .assets
+        .iter()
+        .find(|asset| asset.name == b"MusicPalette:Shared")
+        .unwrap();
+    assert_eq!(
+        shared.source_file_name,
+        b"DATA:mods/example/data/shared.xml"
     );
 }
 
@@ -5255,10 +5606,10 @@ fn sdk_map_publishing_preserves_sources_and_previous_stream_on_failure() {
     for _ in 0..2 {
         assert_eq!(compile_sdk_maps(&maps, &root, &root, &maps).unwrap(), 1);
     }
-    let path = map.join("map_mod.manifest");
+    let path = map.join("map.manifest");
     let prior = fs::read(&path).unwrap();
     check_linked_files(&path, &Manifest::parse(&prior).unwrap()).unwrap();
-    assert_eq!(fs::read(map.join("map.version")).unwrap(), b"_mod\r\n");
+    assert!(!map.join("map.version").exists());
     assert_eq!(fs::read(map.join("MapOne.map")).unwrap(), b"terrain");
     assert_eq!(fs::read_to_string(&source).unwrap(), xml);
     assert!(!maps.join("PrecompiledMap/map.version").exists());
@@ -5313,7 +5664,7 @@ fn sdk_map_publishing_preserves_sources_and_previous_stream_on_failure() {
     fs::write(&source, "<invalid").unwrap();
     assert!(compile_sdk_maps(&maps, &root, &root, &maps).is_err());
     assert_eq!(fs::read(&path).unwrap(), prior);
-    assert_eq!(fs::read(map.join("map.version")).unwrap(), b"_mod\r\n");
+    assert!(!map.join("map.version").exists());
     check_linked_files(&path, &Manifest::parse(&prior).unwrap()).unwrap();
 }
 
@@ -5444,13 +5795,13 @@ fn sdk_map_skip_preserves_complete_versioned_streams_and_builds_partial_ones() {
         "{errors}"
     );
     assert!(!broken.join("map.version").exists());
-    let manifest = partial.join("map_mod.manifest");
+    let manifest = partial.join("map.manifest");
     check_linked_files(
         &manifest,
         &Manifest::parse(&fs::read(&manifest).unwrap()).unwrap(),
     )
     .unwrap();
-    assert!(!complete.join("map_mod.manifest").exists());
+    assert!(!complete.join("map.manifest").exists());
     assert_eq!(
         fs::read(complete.join("map.1.12.RELO")).unwrap(),
         b"existing"
@@ -5555,12 +5906,12 @@ fn sdk_map_config_builds_relative_and_external_paths_in_place() {
         external.join("ProbeMap"),
         default.join("Fallback"),
     ] {
-        let path = directory.join("map_mod.manifest");
+        let path = directory.join("map.manifest");
         let data = fs::read(&path).unwrap();
         check_linked_files(&path, &Manifest::parse(&data).unwrap()).unwrap();
-        assert!(directory.join("map.version").is_file());
+        assert!(!directory.join("map.version").exists());
     }
-    let external_manifest = fs::read(external.join("ProbeMap/map_mod.manifest")).unwrap();
+    let external_manifest = fs::read(external.join("ProbeMap/map.manifest")).unwrap();
     let external_manifest = Manifest::parse(&external_manifest).unwrap();
     let external_source = fs::canonicalize(external.join("ProbeMap/map.xml")).unwrap();
     let external_source = external_source
@@ -5575,7 +5926,7 @@ fn sdk_map_config_builds_relative_and_external_paths_in_place() {
             .any(|asset| asset.source_file_name == external_source.as_bytes())
     );
     for extension in ["bin", "imp", "relo"] {
-        let path = format!("ProbeMap/map_mod.{extension}");
+        let path = format!("ProbeMap/map.{extension}");
         assert_eq!(
             fs::read(external.join(&path)).unwrap(),
             fs::read(default_backup.join(&path)).unwrap(),
@@ -5643,15 +5994,12 @@ fn sdk_map_overrides_preserve_streams_through_a_linked_mod_or_map_tree() {
             .unwrap();
         assert!(result.status.success(), "{:?}", result);
         assert!(
-            result
-                .stdout
-                .ends_with(b"Compiled 1 Maps\n"),
+            result.stdout.ends_with(b"Compiled 1 Maps\n"),
             "{:?}",
             result
         );
-        ["manifest", "bin", "imp", "relo"].map(|extension| {
-            fs::read(output.join(format!("ProbeMap/map_mod.{extension}"))).unwrap()
-        })
+        ["manifest", "bin", "imp", "relo"]
+            .map(|extension| fs::read(output.join(format!("ProbeMap/map.{extension}"))).unwrap())
     };
     let regular = build(&root.join("regular"));
     let external = root.join("OneDrive/CNC Files");
@@ -5675,7 +6023,7 @@ fn sdk_map_overrides_preserve_streams_through_a_linked_mod_or_map_tree() {
     );
     for (extension, expected) in ["bin", "imp", "relo"].into_iter().zip(&regular[1..]) {
         assert_eq!(
-            &fs::read(configured_map.join(format!("map_mod.{extension}"))).unwrap(),
+            &fs::read(configured_map.join(format!("map.{extension}"))).unwrap(),
             expected,
         );
     }

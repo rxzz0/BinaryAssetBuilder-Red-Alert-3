@@ -50,6 +50,33 @@ pub fn stage_misc_big(
     output: &Path,
     previous: &Path,
 ) -> io::Result<Option<PackResult>> {
+    let Some((entries, inputs)) = misc_entries(mod_directory)? else {
+        return Ok(None);
+    };
+    let output = archive_output(output, inputs.iter().map(PathBuf::as_path))?;
+    stage_entries(&entries, &output, previous).map(Some)
+}
+
+/// Writes the Misc.big entries as `<archive name>\t<file path>` lines in archive order, the
+/// list make-big's `-l` option packs. Writes nothing when the mod has no Misc files or maps.
+pub fn list_misc_big(mod_directory: &Path, output: &Path) -> io::Result<Option<usize>> {
+    let Some((entries, _)) = misc_entries(mod_directory)? else {
+        return Ok(None);
+    };
+    let mut list = String::new();
+    for entry in &entries {
+        let path = entry
+            .path
+            .to_str()
+            .ok_or_else(|| invalid(format!("non-Unicode BIG input {}", entry.path.display())))?;
+        list.push_str(&format!("{}\t{path}\n", entry.name));
+    }
+    fs::write(output, list)?;
+    Ok(Some(entries.len()))
+}
+
+/// Selects the Misc.big entries in MakeBig order and returns them with the input directories.
+fn misc_entries(mod_directory: &Path) -> io::Result<Option<(Vec<Entry>, Vec<PathBuf>)>> {
     let misc = mod_directory.join("Misc");
     let misc = match fs::canonicalize(&misc) {
         Ok(path) => Some(path),
@@ -85,12 +112,6 @@ pub fn stage_misc_big(
     if !maps.is_empty() {
         inputs.priority = Some(&priority);
     }
-    let output = archive_output(
-        output,
-        misc.as_deref()
-            .into_iter()
-            .chain(roots.iter().map(PathBuf::as_path)),
-    )?;
     let mut entries = Vec::new();
     if let Some(misc) = &misc {
         collect(misc, misc, Path::new(""), &inputs, &mut entries)?;
@@ -123,7 +144,8 @@ pub fn stage_misc_big(
             key
         });
     }
-    stage_entries(&entries, &output, previous).map(Some)
+    let inputs = misc.into_iter().chain(roots.iter().cloned()).collect();
+    Ok(Some((entries, inputs)))
 }
 
 fn archive_output<'a>(

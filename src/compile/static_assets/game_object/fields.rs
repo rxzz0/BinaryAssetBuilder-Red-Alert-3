@@ -255,10 +255,7 @@ pub(super) fn encode(
     }
     for &(name, offset) in REAL_FIELDS {
         if let Some(value) = node.attribute(name) {
-            data.word(
-                offset,
-                finite_float(value, name, data.path)?.to_bits(),
-            );
+            data.word(offset, finite_float(value, name, data.path)?.to_bits());
         }
     }
     if let Some(value) = node.attribute("EvaEventSecondDamageFarFromFirstTimeoutMS") {

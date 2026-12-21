@@ -6,7 +6,7 @@ use super::{
 };
 use crate::compile::{
     CompiledAsset, Compiler, SAGE_NS, escape_xml, has_content, hash_source_bytes, hash_source_file,
-    hash_xml, invalid, memory_stream_hash, required, warning,
+    hash_xml, invalid, memory_stream_hash, required, warning, windows_1252,
 };
 
 use roxmltree::{Document, Node};
@@ -162,7 +162,7 @@ impl Compiler<'_> {
                     None => {
                         self.resolve_pathfinder_file(
                             path,
-                            required(effective, EVENT_HEADER, path)?,
+                            required_file(effective, EVENT_HEADER, path)?,
                         )?
                         .0
                     }
@@ -199,7 +199,7 @@ impl Compiler<'_> {
             }
             "PathMusicMap" => {
                 validate_attributes(node, &["id", "File"], path)?;
-                let file = self.resolve(path, required(node, "File", path)?)?;
+                let file = self.resolve(path, required_file(node, "File", path)?)?;
                 let bytes = fs::read(&file).map_err(|error| invalid(&file, error))?;
                 crate::compile::build_log::record_source(&file);
                 let length = u32::try_from(bytes.len())
@@ -214,9 +214,9 @@ impl Compiler<'_> {
             "PathMusicTrack" => {
                 validate_attributes(node, &["id", "File", "Type", TRACK_HEADER], path)?;
                 let (file, file_name) =
-                    self.resolve_pathfinder_file(path, required(node, "File", path)?)?;
+                    self.resolve_pathfinder_file(path, required_file(node, "File", path)?)?;
                 let (header, header_name) =
-                    self.resolve_pathfinder_file(path, required(node, TRACK_HEADER, path)?)?;
+                    self.resolve_pathfinder_file(path, required_file(node, TRACK_HEADER, path)?)?;
                 let header = header.map(|file| self.music_header(file)).transpose()?;
                 let handle = header
                     .and_then(|header| header.lookup("PATH_TRACK_", name))
@@ -245,8 +245,8 @@ impl Compiler<'_> {
                     }
                 }
                 let mut payload = encode_words([0, 0, 0, track_type, 0, 0, handle]);
-                append_path(&mut payload, 4, &file_name);
-                append_path(&mut payload, 16, &header_name);
+                append_path(&mut payload, 4, &file_name)?;
+                append_path(&mut payload, 16, &header_name)?;
                 relocations.extend([8, 20]);
                 (payload, 0x9f12_cf33, 0x9f12_cf3a, 22, None)
             }
@@ -323,7 +323,7 @@ impl Compiler<'_> {
             Some(file) => (path, file),
             None => (
                 candidate.path.as_path(),
-                required(parent, EVENT_HEADER, &candidate.path)?,
+                required_file(parent, EVENT_HEADER, &candidate.path)?,
             ),
         };
         let (header, inherited_path) = self.resolve_pathfinder_file(header_source, header_value)?;
@@ -372,10 +372,7 @@ impl Compiler<'_> {
                 let name = match value.split_once(':') {
                     Some((alias, relative)) if alias.eq_ignore_ascii_case("AUDIO") => {
                         let audio = sdk_path(&self.root.join("Audio"))?.replace('\\', "/");
-                        format!(
-                            "{audio}\\{}",
-                            relative.replace('/', "\\").to_ascii_lowercase()
-                        )
+                        format!("{audio}\\{}", relative.replace('/', "\\").to_lowercase())
                     }
                     None => sdk_path(&path.with_file_name(&value))?,
                     _ => return Err(error),
@@ -462,24 +459,41 @@ fn append_attribute(xml: &mut String, name: &str, value: &str) {
     xml.push('"');
 }
 
-fn append_path(payload: &mut Vec<u8>, field: usize, text: &str) {
+// EA stores Pathfinder file paths in the Windows-1252 code page.
+fn append_path(payload: &mut Vec<u8>, field: usize, text: &str) -> io::Result<()> {
+    let text = windows_1252(text)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Illegal characters in path"))?;
     let offset = payload.len() as u32;
     payload[field..field + 4].copy_from_slice(&(text.len() as u32).to_le_bytes());
     payload[field + 4..field + 8].copy_from_slice(&offset.to_le_bytes());
-    payload.extend_from_slice(text.as_bytes());
+    payload.extend_from_slice(&text);
     payload.resize((payload.len() + 1).next_multiple_of(4), 0);
+    Ok(())
+}
+
+// File attributes may name Windows-1252 files; EA rejects other characters as illegal in a path.
+fn required_file<'a>(node: Node<'a, '_>, name: &str, path: &Path) -> io::Result<&'a str> {
+    node.attribute(name)
+        .filter(|value| !value.trim().is_empty() && windows_1252(value).is_some())
+        .ok_or_else(|| {
+            invalid(
+                path,
+                format!("expected a nonempty Windows-1252 {name} attribute"),
+            )
+        })
 }
 
 fn sdk_path(path: &Path) -> io::Result<String> {
     let text = path
         .to_str()
-        .filter(|path| path.is_ascii())
-        .ok_or_else(|| invalid(path, "Pathfinder file path must be ASCII"))?;
+        .filter(|path| windows_1252(path).is_some())
+        .ok_or_else(|| invalid(path, "Illegal characters in path"))?;
+    // Matches .NET ToLowerInvariant for every Windows-1252 character.
     Ok(text
         .strip_prefix(r"\\?\")
         .unwrap_or(text)
         .replace('/', "\\")
-        .to_ascii_lowercase())
+        .to_lowercase())
 }
 
 const DYNAMIC_STATE: &str = "PathMusicGameDynamicState";
